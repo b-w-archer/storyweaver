@@ -260,6 +260,7 @@ body.projector .card .t{font-size:16px}
         <label for="tStart">Start passage</label>
         <select id="tStart"></select>
         <div class="toggle" style="margin-top:10px"><input type="checkbox" id="tOpen"><label for="tOpen" style="margin:0;color:var(--ink)">Students can write (uncheck to pause)</label></div>
+        <div class="toggle" style="margin-top:6px"><input type="checkbox" id="tTts"><label for="tTts" style="margin:0;color:var(--ink)">🔊 Read-aloud button in Play mode</label></div>
       </div>
       <div class="tsec">
         <h3>Groups and codes</h3>
@@ -656,6 +657,7 @@ function render(){
   } else chip.classList.add("hidden");
   $("closedBanner").classList.toggle("hidden", st.mode==="teacher" || st.meta.open===true || !st.storyId);
   $("newPassageBtn").disabled = !canWrite() || !st.storyId;
+  ttsUpdateBtn();
   renderLegend();
   renderCards();
   renderArrows();
@@ -1032,7 +1034,9 @@ if(tts.ok){ ttsPickVoice(); speechSynthesis.onvoiceschanged=ttsPickVoice; }
 function ttsStop(){ tts.run++; if(tts.ok) speechSynthesis.cancel(); document.querySelectorAll("#pText .reading").forEach(e=>e.classList.remove("reading")); }
 function ttsUpdateBtn(){
   const b=$("pTts"); if(!b) return;
-  if(!tts.ok){ b.classList.add("hidden"); return; }
+  const allowed = tts.ok && st.meta && st.meta.tts===true;
+  b.classList.toggle("hidden", !allowed);
+  if(!allowed){ if(tts.run && !$("player").classList.contains("hidden")) ttsStop(); return; }
   b.classList.toggle("on",tts.on); b.setAttribute("aria-pressed",tts.on?"true":"false");
   b.textContent = tts.on ? "🔊 Reading aloud" : "🔇 Read aloud";
   b.title = tts.on ? "Turn reading aloud off" : "Read the story aloud";
@@ -1058,7 +1062,7 @@ function ttsSpeak(parts){
   setTimeout(next,60); // let cancel() settle first
 }
 function ttsReadCurrent(){
-  if(!tts.on||!tts.ok) return;
+  if(!tts.on||!tts.ok||st.meta.tts!==true) return;
   const box=$("pText"); const parts=[{text:$("pTitle").textContent+"."}];
   const links=[];
   for(const n of box.childNodes){
@@ -1093,7 +1097,7 @@ function showPlay(){
   }
   if (!linksOf(text).length) { const e=document.createElement("div"); e.style.cssText="margin-top:18px;font-weight:600;color:#6b7280"; e.textContent="— THE END —"; box.appendChild(e); }
   $("pBack").disabled = st.play.hist.length<2;
-  if(!$("player").classList.contains("hidden")){ $("player").querySelector(".pbox").scrollTop=0; if(tts.on) ttsReadCurrent(); else ttsStop(); }
+  if(!$("player").classList.contains("hidden")){ $("player").querySelector(".pbox").scrollTop=0; if(tts.on&&st.meta.tts===true) ttsReadCurrent(); else ttsStop(); }
 }
 
 /* ============================ teacher panel ============================ */
@@ -1109,6 +1113,7 @@ function renderTeacherPanel(){
   if (!has) return;
   if (document.activeElement!==$("tTitle")) $("tTitle").value = st.meta.title||"";
   $("tOpen").checked = st.meta.open===true;
+  $("tTts").checked = st.meta.tts===true;
   const opts = Object.entries(st.passages).sort((a,b)=>a[1].title.localeCompare(b[1].title));
   $("tStart").innerHTML = opts.map(([id,p])=>`<option value="${esc(id)}" ${st.meta.start===id?"selected":""}>${esc(p.title)}</option>`).join("");
   const codes = codesForStory();
@@ -1234,7 +1239,7 @@ async function importJson(file){
   } catch(e){ toast("That isn't a StoryWeaver backup file."); }
 }
 function exportHtml(){
-  const data={title:st.meta.title, start:st.meta.start, passages:Object.fromEntries(Object.entries(st.passages).map(([id,p])=>[id,{title:p.title,text:p.text||""}])), images:Object.fromEntries(Object.entries(st.images).map(([k,v])=>[k,v.data]))};
+  const data={title:st.meta.title, start:st.meta.start, tts:st.meta.tts===true, passages:Object.fromEntries(Object.entries(st.passages).map(([id,p])=>[id,{title:p.title,text:p.text||""}])), images:Object.fromEntries(Object.entries(st.images).map(([k,v])=>[k,v.data]))};
   const json=JSON.stringify(data).replace(/</g,"\\u003c");
   const html=`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(st.meta.title)}</title>
 <style>body{margin:0;background:#f4f1ea;font-family:Georgia,serif;color:#1f2328}main{max-width:680px;margin:6vh auto;background:#fffdf8;padding:32px 34px;border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.08)}
@@ -1251,7 +1256,7 @@ b.appendChild(document.createTextNode(tx.slice(last)));if(!n){const e=document.c
 const SY=("speechSynthesis" in window)?speechSynthesis:null;let ON=false,RUN=0,VO=null;try{ON=localStorage.getItem("sw-tts")==="1"}catch(e){}
 function pv(){if(!SY)return;const v=SY.getVoices().filter(x=>/^en/i.test(x.lang));VO=v.find(x=>/GB/i.test(x.lang)&&/google|natural|online/i.test(x.name))||v.find(x=>/google|natural|online/i.test(x.name))||v.find(x=>/GB/i.test(x.lang))||v[0]||null}
 if(SY){pv();SY.onvoiceschanged=pv}
-function ub(){const b=document.getElementById("ts");if(!SY){b.style.display="none";return}b.classList.toggle("on",ON);b.textContent=ON?"🔊 Reading aloud":"🔇 Read aloud"}
+function ub(){const b=document.getElementById("ts");if(!SY||!S.tts){ON=false;b.style.display="none";return}b.classList.toggle("on",ON);b.textContent=ON?"🔊 Reading aloud":"🔇 Read aloud"}
 function rd(){RUN++;if(!SY)return;SY.cancel();if(!ON)return;const my=RUN;const b=document.getElementById("t");let tx=document.getElementById("h").textContent+". ";const ls=[];for(const n of b.childNodes){if(n.nodeType===3)tx+=n.textContent+" ";else if(n.tagName==="BUTTON"&&!n.classList.contains("b"))ls.push(n.textContent);else if(n.tagName==="P")tx+=" The end."}if(ls.length)tx+=(ls.length>1?" Your choices: ":" Your choice: ")+ls.map((l,k)=>(ls.length>1&&k===ls.length-1?"or, ":"")+l+".").join(" ");const q=(tx.replace(/\\s+/g," ").match(/[^.!?]+[.!?]+["']*|[^.!?]+$/g)||[]).map(x=>x.trim()).filter(Boolean);let i=0;const nx=()=>{if(my!==RUN||i>=q.length)return;const u=new SpeechSynthesisUtterance(q[i++]);u.lang=VO?VO.lang:"en-GB";if(VO)u.voice=VO;u.rate=0.9;u.onend=nx;u.onerror=nx;SY.speak(u)};setTimeout(nx,60)}
 document.getElementById("ts").onclick=()=>{ON=!ON;try{localStorage.setItem("sw-tts",ON?"1":"0")}catch(e){}ub();rd()};ub();
 document.getElementById("st").textContent=S.title||"";document.getElementById("bk").onclick=()=>{if(H.length>1){H.pop();show()}};document.getElementById("rs").onclick=()=>{H=[H[0]];show()};show();
@@ -1307,6 +1312,7 @@ function wireUI(){
   $("newStoryBtn").onclick=createStory;
   $("tTitleSave").onclick=async()=>{ const t=$("tTitle").value.trim(); if(t) try{ await store.set(`stories/${st.storyId}/meta/title`, t); toast("Saved"); }catch(e){ toast("Could not save."); } };
   $("tStart").onchange=async e=>{ try{ await store.set(`stories/${st.storyId}/meta/start`, e.target.value); }catch(err){ toast("Could not save."); } };
+  $("tTts").onchange=async e=>{ try{ await store.set(`stories/${st.storyId}/meta/tts`, e.target.checked); toast(e.target.checked?"Read-aloud button is on for this story":"Read-aloud button is off for this story"); }catch(err){ e.target.checked=!e.target.checked; toast("Could not save."); } };
   $("tOpen").onchange=async e=>{ try{ await store.set(`stories/${st.storyId}/meta/open`, e.target.checked); toast(e.target.checked?"Students can write now":"Writing paused"); }catch(err){ toast("Could not save."); } };
   $("newGroupBtn").onclick=addGroup;
   $("newGroupName").addEventListener("keydown",e=>{ if(e.key==="Enter") addGroup(); });
