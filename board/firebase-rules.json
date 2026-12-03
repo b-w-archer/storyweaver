@@ -59,10 +59,14 @@
       ".write": "auth != null && auth.token.email === 'herr.archer.schule@gmail.com'",
       "$b": {
         ".read": "auth != null && root.child('boardMembers').child(auth.uid).exists() && root.child('boardCodes').child(root.child('boardMembers').child(auth.uid).val()).val() === $b",
-        "notes": {
-          "$n": {
-            ".write": "auth != null && root.child('boards').child($b).child('meta/open').val() === true && root.child('boardMembers').child(auth.uid).exists() && root.child('boardCodes').child(root.child('boardMembers').child(auth.uid).val()).val() === $b && (!data.exists() || data.child('uid').val() === auth.uid) && (!newData.exists() || newData.child('uid').val() === auth.uid)",
-            ".validate": "newData.hasChildren(['uid', 'x', 'y']) && newData.child('x').isNumber() && newData.child('y').isNumber() && (!newData.child('text').exists() || (newData.child('text').isString() && newData.child('text').val().length <= 500)) && (!newData.child('name').exists() || (newData.child('name').isString() && newData.child('name').val().length <= 24))"
+        "pages": {
+          "$p": {
+            "notes": {
+              "$n": {
+                ".write": "auth != null && root.child('boards').child($b).child('meta').child('open').val() === true && root.child('boardMembers').child(auth.uid).exists() && root.child('boardCodes').child(root.child('boardMembers').child(auth.uid).val()).val() === $b && (root.child('boards').child($b).child('meta').child('paging').val() === 'free' || (root.child('boards').child($b).child('meta').child('paging').val() === 'fixed' && root.child('boards').child($b).child('meta').child('fixedPage').val() === $p) || (root.child('boards').child($b).child('meta').child('paging').val() !== 'free' && root.child('boards').child($b).child('meta').child('paging').val() !== 'fixed' && root.child('boards').child($b).child('meta').child('teacherPage').val() === $p)) && (!data.exists() || data.child('uid').val() === auth.uid) && (!newData.exists() || newData.child('uid').val() === auth.uid)",
+                ".validate": "newData.hasChildren(['uid', 'x', 'y']) && newData.child('x').isNumber() && newData.child('y').isNumber() && (!newData.child('kind').exists() || newData.child('kind').val().matches(/^(hub|rect|ellipse|text|arrow)$/)) && (!newData.child('text').exists() || (newData.child('text').isString() && newData.child('text').val().length <= 500)) && (!newData.child('name').exists() || (newData.child('name').isString() && newData.child('name').val().length <= 24)) && (!newData.child('w').exists() || newData.child('w').isNumber()) && (!newData.child('h').exists() || newData.child('h').isNumber()) && (!newData.child('url').exists() || (newData.child('url').isString() && newData.child('url').val().length <= 500 && newData.child('url').val().matches(/^https?:\\/\\//))) && (!newData.child('img').exists() || (newData.child('img').isString() && newData.child('img').val().beginsWith('data:image/') && newData.child('img').val().length < 300000))"
+              }
+            }
           }
         }
       }
