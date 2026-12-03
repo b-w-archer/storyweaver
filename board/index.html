@@ -158,6 +158,7 @@ body.projector #promptBar{font-size:26px}
   body > *:not(#printSheet){display:none!important}
   #printSheet{display:block;font-family:system-ui,sans-serif;text-align:center}
   .pcard{display:inline-block;width:45%;margin:2%;border:2px dashed #999;border-radius:12px;padding:18px;page-break-inside:avoid}
+  .pcard svg{display:block;margin:8px auto}
   .pcard .pc{font-size:40px;font-weight:800;letter-spacing:.15em;font-family:monospace}
 }
 @media (max-width:760px){
@@ -299,6 +300,8 @@ body.projector #promptBar{font-size:26px}
         <h3>Board settings</h3>
         <label>Join code</label>
         <div class="row"><span class="code" id="tCode">–</span><div class="grow"></div><button id="tNewCode" title="Make a new code (old one stops working)">↻ New code</button><button id="tPrint">🖨 Print</button></div>
+        <div class="row" style="margin-top:6px"><button id="tQr" title="Show a QR code students can scan">▦ QR code</button><button id="tCopyLink" title="Copy a link that opens this board directly">🔗 Copy direct link</button></div>
+        <div class="small" id="tLink" style="margin-top:4px;word-break:break-all"></div>
         <label for="tTitle">Board title</label>
         <div class="row"><input id="tTitle" class="grow"><button id="tTitleSave">Save</button></div>
         <div class="toggle" style="margin-top:12px"><input type="checkbox" id="tOpen"><label for="tOpen">Students can add and change stickies</label></div>
@@ -316,6 +319,16 @@ body.projector #promptBar{font-size:26px}
         <div class="row" style="margin-top:10px"><button id="impJsonBtn">Restore backup…</button><input type="file" id="impJson" accept=".json" class="hidden"></div>
       </div>
       <div class="tsec">
+        <h3>Merge another board into this one</h3>
+        <div class="small">Copies the other board's stickies, mind maps, shapes and areas into this board. Lines between stickies stay connected.</div>
+        <div class="row" style="margin-top:8px"><select id="mergeSrc" class="grow"></select></div>
+        <div class="toggle" style="margin-top:8px"><input type="radio" name="mergeHow" id="mergePages" checked><label for="mergePages">Add its pages after this board's pages</label></div>
+        <div class="toggle"><input type="radio" name="mergeHow" id="mergeHere"><label for="mergeHere">Put everything onto the page I'm on now (next to what's there)</label></div>
+        <div class="toggle" style="margin-top:6px"><input type="checkbox" id="mergeCodes" checked><label for="mergeCodes">Its join code opens this board from now on (students keep their stickies)</label></div>
+        <div class="toggle"><input type="checkbox" id="mergeDelete"><label for="mergeDelete">Delete the other board afterwards</label></div>
+        <div class="row" style="margin-top:8px"><button id="mergeBtn" class="primary">Merge into this board</button></div>
+      </div>
+      <div class="tsec">
         <h3>Danger zone</h3>
         <div class="row" style="flex-wrap:wrap"><button id="clearNotesBtn" class="danger">Remove all stickies on this page</button><button id="delBoardBtn" class="danger">Delete this board</button></div>
       </div>
@@ -327,6 +340,8 @@ body.projector #promptBar{font-size:26px}
 <div id="printSheet"></div>
 <div id="toast"></div>
 
+<script src="../qr.js"></script>
+<script src="../share.js"></script>
 <script type="module">
 /* Same Firebase project as StoryWeaver. Add ?demo to the address to try it
    without Firebase (data stays in this browser; open two tabs to see live sync). */
@@ -556,9 +571,15 @@ function studentMayWriteHere(){
   }
   wireUI();
   if (location.hash==="#teacher") showTeacherLogin(true);
-  if (store.isTeacher){ enterTeacher(); return; }
+  const linkCode=SW_SHARE.codeFromHash();
+  if (store.isTeacher){ SW_SHARE.clearHash(); enterTeacher(); return; }
   const saved=JSON.parse(lsGet("sb-student")||"null");
-  if (saved && saved.code){ $("codeInput").value=saved.code; $("nameInput").value=saved.name||""; if(location.hash!=="#teacher") await joinAsStudent(saved.code,saved.name,true); }
+  if (linkCode){
+    // Opened from a direct link / QR code: the code comes from the link.
+    $("codeInput").value=linkCode; $("nameInput").value=saved?.name||"";
+    $("joinSub").textContent="Joining board "+linkCode+" – type your first name.";
+    if (saved?.name) await joinAsStudent(linkCode,saved.name,false); else $("nameInput").focus();
+  } else if (saved && saved.code){ $("codeInput").value=saved.code; $("nameInput").value=saved.name||""; if(location.hash!=="#teacher") await joinAsStudent(saved.code,saved.name,true); }
 })();
 
 function showTeacherLogin(on){
@@ -575,6 +596,7 @@ async function joinAsStudent(code,name,silent){
     st.mode="student"; st.boardId=boardId; st.name=name; st.code=code;
     st.freePage=lsGet("sb-free-"+boardId);
     lsSet("sb-student",JSON.stringify({code,name}));
+    SW_SHARE.clearHash();
     enterBoard();
   } catch(e){ console.error(e); if(!silent) $("joinErr").textContent = e.message==="nocode" ? "That code doesn't exist. Check with your teacher." : "Could not join. Try again."; }
 }
@@ -1158,8 +1180,76 @@ function renderTeacherPanel(){
   // board
   if (document.activeElement!==$("tTitle")) $("tTitle").value=st.meta.title||"";
   $("tCode").textContent = codeOfBoard().join(" ") || "–";
+  { const c=codeOfBoard()[0]; $("tLink").textContent = c ? SW_SHARE.link(c) : ""; $("tQr").disabled=$("tCopyLink").disabled=!c; }
   $("tOpen").checked=st.meta.open===true; $("tNames").checked=st.meta.showNames!==false; $("tLinks").checked=st.meta.links!==false;
   $("tShapes").checked=st.meta.shapes===true; $("tImages").checked=st.meta.images===true;
+  renderMergeSrc();
+}
+function renderMergeSrc(){
+  const sel=$("mergeSrc"), keep=sel.value;
+  const ids=Object.keys(st.boards).filter(id=>id!==st.boardId).sort((a,b)=>(st.boards[b].meta?.created||0)-(st.boards[a].meta?.created||0));
+  const cnt=b=>Object.values(b.pages||{}).reduce((a,p)=>a+Object.keys(p.notes||{}).length,0);
+  sel.innerHTML = ids.length ? `<option value="">Choose a board…</option>`+ids.map(id=>`<option value="${esc(id)}">${esc(st.boards[id].meta?.title||"Untitled")} (${Object.keys(st.boards[id].pages||{}).length} pages, ${cnt(st.boards[id])} items)</option>`).join("") : `<option value="">(no other boards)</option>`;
+  if (ids.includes(keep)) sel.value=keep;
+  $("mergeBtn").disabled=!ids.length;
+}
+/* Copy one page's notes and zones with fresh ids, shifted by dx/dy; lines between notes are kept */
+function copyPageItems(p, dx, dy){
+  const nmap={}; for (const id of Object.keys(p.notes||{})) nmap[id]=rid(id.startsWith("h")?"h":"n");
+  const notes={}, zones={};
+  for (const [id,n] of Object.entries(p.notes||{})){
+    const c={...n, x:(n.x||0)+dx, y:(n.y||0)+dy};
+    if (n.links){ const l={}; for (const t of Object.keys(n.links)) if(nmap[t]) l[nmap[t]]=true; if(Object.keys(l).length) c.links=l; else delete c.links; }
+    notes[nmap[id]]=c;
+  }
+  for (const z of Object.values(p.zones||{})) zones[rid("z")]={...z, x:(z.x||0)+dx, y:(z.y||0)+dy};
+  return {notes, zones};
+}
+function boxOfPage(p){
+  const r=[];
+  for (const n of Object.values(p?.notes||{})){ const k=n.kind||"note"; const w=n.w|| (k==="hub"?240:190), h=n.h||(k==="hub"?90:120); r.push([n.x||0,n.y||0,(n.x||0)+Math.max(w,0),(n.y||0)+Math.max(h,0)]); }
+  for (const z of Object.values(p?.zones||{})) r.push([z.x||0,z.y||0,(z.x||0)+(z.w||0),(z.y||0)+(z.h||0)]);
+  if (!r.length) return null;
+  return {x0:Math.min(...r.map(a=>a[0])), y0:Math.min(...r.map(a=>a[1])), x1:Math.max(...r.map(a=>a[2])), y1:Math.max(...r.map(a=>a[3]))};
+}
+async function mergeBoard(){
+  const srcId=$("mergeSrc").value; if(!srcId){ toast("Choose the board to merge in."); return; }
+  const tgt=st.boardId; if(!tgt || srcId===tgt) return;
+  let src; try { src=await store.get(`boards/${srcId}`); } catch(e){ src=st.boards[srcId]; }
+  if (!src){ toast("Could not load that board."); return; }
+  const here=$("mergeHere").checked, moveCodes=$("mergeCodes").checked, del=$("mergeDelete").checked;
+  const srcTitle=src.meta?.title||"Untitled";
+  const srcPages=Object.entries(src.pages||{}).sort((a,b)=>(a[1].order||0)-(b[1].order||0));
+  const srcCodes=Object.entries(st.codes||{}).filter(([,b])=>b===srcId).map(([k])=>k);
+  const items=srcPages.reduce((a,[,p])=>a+Object.keys(p.notes||{}).length,0);
+  if (here && !st.pageId){ toast("Open a page first."); return; }
+  const msg=`Merge "${srcTitle}" (${srcPages.length} pages, ${items} items) into "${st.meta.title}"?\n\n`
+    + (here ? `• Everything goes onto the page you're on now, next to what's there.\n` : `• Its pages are added after this board's pages.\n`)
+    + (moveCodes && srcCodes.length ? `• Its code ${srcCodes.join(", ")} opens this board from now on. Students need to reload the page.\n` : "")
+    + (del ? `• "${srcTitle}" is then DELETED${moveCodes?"":" and its code stops working"}. Download a backup of it first if you're unsure.` : `• "${srcTitle}" stays as it is.`);
+  if (!confirm(msg)) return;
+  const upd={};
+  if (here){
+    // place each source page in its own block, left to right, after what's on this page
+    const tb=boxOfPage(st.pages[st.pageId]||{notes:st.notes,zones:st.zones}); let x=tb ? tb.x1+160 : 0; const y=tb ? tb.y0 : 0;
+    for (const [,p] of srcPages){
+      const sb=boxOfPage(p); if(!sb) continue;
+      const {notes,zones}=copyPageItems(p, x-sb.x0, y-sb.y0);
+      for (const [k,v] of Object.entries(notes)) upd[PB(`notes/${k}`)]=v;
+      for (const [k,v] of Object.entries(zones)) upd[PB(`zones/${k}`)]=v;
+      x += (sb.x1-sb.x0)+160;
+    }
+  } else {
+    let order=Math.max(0,...Object.values(st.pages).map(p=>p.order||0));
+    for (const [,p] of srcPages){
+      const {notes,zones}=copyPageItems(p,0,0);
+      upd[B(`pages/${rid("p")}`)]={...p, notes, zones, order:++order};
+    }
+  }
+  if (moveCodes) for (const k of srcCodes) upd[`boardCodes/${k}`]=tgt;
+  if (del){ upd[`boards/${srcId}`]=null; if(!moveCodes) for (const k of srcCodes) upd[`boardCodes/${k}`]=null; }
+  try { await store.update(upd); await refreshCodes(); st.fittedOnce=false; toast(`Merged ${items} item${items===1?"":"s"} from “${srcTitle}”.`); }
+  catch(e){ console.error(e); toast("Could not merge the boards."); }
 }
 function pageData(template,prompt){
   const t=TEMPLATES[template]||TEMPLATES.blank;
@@ -1237,8 +1327,8 @@ async function deleteBoard(){
 }
 function printCode(){
   const c=codeOfBoard()[0]; if(!c) return;
-  const url=location.origin+location.pathname;
-  $("printSheet").innerHTML = Array.from({length:4},()=>`<div class="pcard"><div style="font-weight:700">${esc(st.meta.title)}</div><div class="pc">${esc(c)}</div><div style="margin-top:8px">${esc(url)}</div></div>`).join("");
+  const url=SW_SHARE.link(c), qr=SW_SHARE.qrSvg(url,{px:150});
+  $("printSheet").innerHTML = Array.from({length:4},()=>`<div class="pcard"><div style="font-weight:700">${esc(st.meta.title)}</div>${qr}<div class="pc">${esc(c)}</div><div style="margin-top:8px;font-size:12px;word-break:break-all">${esc(url)}</div></div>`).join("");
   window.print();
 }
 function download(name,content,type){ const blob=new Blob([content],{type}); const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000); }
@@ -1309,12 +1399,15 @@ function wireUI(){
   $("tShapes").onchange=e=>setMeta("shapes",e.target.checked,e.target.checked?"Students can add shapes":"Shapes are off for students");
   $("tImages").onchange=e=>setMeta("images",e.target.checked,e.target.checked?"Students can add pictures and links":"Pictures and links are off for students");
   $("tNewCode").onclick=newCode; $("tPrint").onclick=printCode;
+  $("tQr").onclick=()=>{ const c=codeOfBoard()[0]; if(!c){ toast("This board has no code yet."); return; } SW_SHARE.show({title:st.meta.title||"StickyBoard", sub:"Scan to join – then type your first name", code:c, toast}); };
+  $("tCopyLink").onclick=()=>{ const c=codeOfBoard()[0]; if(c) SW_SHARE.copyLink(c,toast); };
   $("newZoneBtn").onclick=()=>addZone("rect"); $("newZoneCirc").onclick=()=>addZone("ellipse");
   $("newZoneName").addEventListener("keydown",e=>{ if(e.key==="Enter") addZone("rect"); });
   $("expCsv").onclick=exportCsv; $("expJson").onclick=exportJson;
   $("impJsonBtn").onclick=()=>$("impJson").click();
   $("impJson").onchange=e=>{ if(e.target.files[0]) importJson(e.target.files[0]); e.target.value=""; };
   $("clearNotesBtn").onclick=clearNotes; $("delBoardBtn").onclick=deleteBoard;
+  $("mergeBtn").onclick=mergeBoard;
   $("tSignOut").onclick=()=>$("leaveBtn").click();
   document.addEventListener("pointerdown",e=>{ if(!e.target.closest("#shapesMenu")&&!e.target.closest("#shapesBtn")) hideMenu(); });
   document.addEventListener("keydown",e=>{
