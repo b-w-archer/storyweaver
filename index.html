@@ -1,0 +1,1260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>StoryWeaver – write a story together</title>
+<style>
+:root{
+  --bg:#f4f1ea; --panel:#ffffff; --ink:#1f2328; --muted:#6b7280; --line:#d9d4c7;
+  --accent:#2f5d8a; --accent-ink:#fff; --danger:#b42318; --ok:#1f7a4d;
+  --card-w:170px; --card-h:96px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Ubuntu,sans-serif;color:var(--ink);background:var(--bg)}
+button{font:inherit;cursor:pointer;white-space:nowrap;border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+button.danger{color:var(--danger);border-color:#f0c4bf}
+button:disabled{opacity:.5;cursor:default}
+input,textarea,select{font:inherit;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:#fff;color:var(--ink);width:100%}
+textarea{resize:vertical;line-height:1.45}
+label{font-size:13px;color:var(--muted);display:block;margin:10px 0 4px}
+.hidden{display:none!important}
+.small{font-size:13px;color:var(--muted)}
+.row{display:flex;gap:8px;align-items:center}
+.row > *{flex:0 0 auto}
+.grow{flex:1 1 auto!important}
+
+/* Join screen */
+#join{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:var(--bg);z-index:50}
+.join-box{background:#fff;border:1px solid var(--line);border-radius:16px;padding:28px;width:min(380px,92vw);box-shadow:0 10px 30px rgba(0,0,0,.06)}
+.join-box h1{margin:0 0 4px;font-size:26px}
+.join-box .err{color:var(--danger);font-size:14px;min-height:20px;margin-top:8px}
+#codeInput{text-transform:uppercase;letter-spacing:.15em;font-size:22px;text-align:center}
+
+/* Top bar */
+#top{position:fixed;top:0;left:0;right:0;height:52px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;padding:0 12px;z-index:20}
+#top .title{font-weight:650;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:34vw}
+#top .who{font-size:13px;color:var(--muted);white-space:nowrap}
+.chip{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:3px 10px;font-size:13px;font-weight:600;color:#fff}
+#status{font-size:12px;color:var(--muted)}
+#closedBanner{position:fixed;top:52px;left:0;right:0;background:#fff4d6;border-bottom:1px solid #f1dc9c;text-align:center;padding:6px;font-size:14px;z-index:19}
+
+/* Map */
+#map{position:fixed;top:52px;left:0;right:0;bottom:0;overflow:hidden;cursor:grab;touch-action:none;
+  background-image:radial-gradient(#d6d0c2 1px,transparent 1px);background-size:24px 24px}
+#map.panning{cursor:grabbing}
+#world{position:absolute;left:0;top:0;transform-origin:0 0}
+#arrows{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+.card{position:absolute;width:var(--card-w);height:var(--card-h);background:#fff;border:1px solid var(--line);border-left:6px solid #999;border-radius:10px;
+  padding:7px 9px;box-shadow:0 2px 6px rgba(0,0,0,.06);user-select:none;cursor:pointer;overflow:hidden}
+.card.mine{cursor:grab}
+.card.mine:active{cursor:grabbing}
+.card.other{opacity:.72}
+.card.start{box-shadow:0 0 0 3px #2f5d8a55,0 2px 6px rgba(0,0,0,.06)}
+.card.selected{outline:3px solid var(--accent);outline-offset:1px}
+.card .t{font-weight:650;font-size:14px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .x{font-size:12px;color:var(--muted);line-height:1.3;margin-top:3px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.card .x.empty{font-style:italic;color:#b42318}
+.card .lock{position:absolute;right:6px;bottom:4px;font-size:11px;background:#fff4d6;border-radius:6px;padding:1px 5px}
+.card .badge{position:absolute;right:6px;top:5px;font-size:10px;font-weight:700;color:var(--accent)}
+#zoom{position:fixed;right:14px;bottom:14px;display:flex;flex-direction:column;gap:6px;z-index:15}
+#zoom button{width:40px;height:40px;padding:0;font-size:18px;background:#fff}
+#legend{position:fixed;left:14px;bottom:14px;background:#fffd;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:13px;z-index:15;max-width:60vw}
+#legend .li{display:inline-flex;align-items:center;gap:5px;margin-right:10px}
+#legend .sw{width:12px;height:12px;border-radius:3px;display:inline-block}
+
+/* Side panel */
+.side{position:fixed;top:52px;right:0;bottom:0;width:min(440px,100vw);background:var(--panel);border-left:1px solid var(--line);z-index:25;display:flex;flex-direction:column;box-shadow:-8px 0 24px rgba(0,0,0,.05)}
+.side header{padding:12px 14px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px}
+.side header h2{margin:0;font-size:16px;flex:1}
+.side .body{padding:12px 14px;overflow:auto;flex:1}
+.side footer{padding:10px 14px;border-top:1px solid var(--line);display:flex;gap:8px;flex-wrap:wrap}
+#edText{min-height:240px}
+.hint{background:#f6f8fb;border:1px solid #e3e8ef;border-radius:8px;padding:8px 10px;font-size:13px;margin-top:10px;line-height:1.5}
+.hint code{background:#e8eef6;padding:1px 4px;border-radius:4px}
+.readonly-text{white-space:pre-wrap;line-height:1.5;background:#faf9f6;border:1px solid var(--line);border-radius:8px;padding:10px;min-height:120px}
+.warn{background:#fff4d6;border:1px solid #f1dc9c;border-radius:8px;padding:8px 10px;font-size:13px;margin-top:8px}
+.linklist{font-size:13px;margin-top:8px}
+.linklist .broken{color:var(--danger)}
+
+/* Teacher */
+.tsec{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:12px}
+.tsec h3{margin:0 0 8px;font-size:14px}
+.grp{display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px dashed #eee}
+.grp:last-child{border-bottom:0}
+.code{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:700;letter-spacing:.08em;background:#f1f1f1;border-radius:6px;padding:2px 7px}
+.issue{font-size:13px;padding:3px 0}
+.issue a{color:var(--accent);cursor:pointer;text-decoration:underline}
+.toggle{display:flex;align-items:center;gap:8px}
+.toggle input{width:auto}
+
+/* Player */
+#player{position:fixed;inset:0;background:rgba(20,22,28,.55);z-index:60;display:flex;align-items:center;justify-content:center}
+#player .pbox{background:#fffdf8;width:min(680px,94vw);max-height:88vh;overflow:auto;border-radius:16px;padding:28px 30px;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+#player h2{margin:0 0 14px;font-size:22px}
+#player .ptext{font-size:18px;line-height:1.6;white-space:pre-wrap}
+#player .plink{display:inline;background:none;border:0;padding:0;color:var(--accent);text-decoration:underline;font-size:inherit;cursor:pointer}
+#player .ptext img,.edthumb img{max-width:100%;border-radius:10px;display:block;margin:8px 0}
+.edthumb{display:inline-block;width:110px;margin:6px 6px 0 0;vertical-align:top;font-size:12px;text-align:center}
+.edthumb img{width:110px;height:80px;object-fit:cover;margin:0 0 3px}
+#player .plink.broken{color:var(--danger);text-decoration:line-through;cursor:default}
+#player .pnav{display:flex;gap:8px;margin-top:22px;border-top:1px solid var(--line);padding-top:12px}
+
+/* Projector mode */
+body.projector #top .hide-proj, body.projector .side, body.projector #legend{display:none!important}
+body.projector .card .t{font-size:16px}
+
+/* Code sheet (print) */
+#printSheet{display:none}
+@media print{
+  body > *:not(#printSheet){display:none!important}
+  #printSheet{display:block;font-family:system-ui,sans-serif}
+  .pcard{display:inline-block;width:45%;margin:2%;border:2px dashed #999;border-radius:12px;padding:18px;text-align:center;page-break-inside:avoid}
+  .pcard .pc{font-size:40px;font-weight:800;letter-spacing:.15em;font-family:monospace}
+}
+.card{touch-action:none}
+@media (max-width:760px){
+  #top{gap:6px;padding:0 8px}
+  #top .title{font-size:15px;max-width:38vw}
+  #top .who,#status,#onlyMineWrap,#legend{display:none!important}
+  .lbl{display:none}
+  #top button{padding:7px 11px;font-size:16px}
+  #storyPicker{max-width:110px;padding:6px}
+  .chip{padding:2px 8px;font-size:12px}
+  .side{top:0;width:100vw;z-index:40;border-left:0}
+  .side header{padding-top:calc(10px + env(safe-area-inset-top))}
+  .side footer{padding-bottom:calc(10px + env(safe-area-inset-bottom))}
+  .side header button,.side footer button{padding:9px 14px}
+  input,textarea,select{font-size:16px}
+  #edText{min-height:38vh}
+  #player .pbox{width:100vw;max-height:100%;height:100%;border-radius:0;padding:calc(20px + env(safe-area-inset-top)) 18px 20px}
+  #player .ptext{font-size:17px}
+  #zoom{right:10px;bottom:calc(10px + env(safe-area-inset-bottom))}
+  #zoom button{width:44px;height:44px}
+  #closedBanner{font-size:13px}
+  .join-box{padding:22px}
+}
+#toast{position:fixed;left:50%;top:64px;transform:translateX(-50%);background:#1f2328;color:#fff;padding:8px 14px;border-radius:8px;font-size:14px;z-index:80;opacity:0;transition:opacity .2s;pointer-events:none}
+#toast.show{opacity:1}
+</style>
+</head>
+<body>
+
+<!-- ======================= JOIN SCREEN ======================= -->
+<div id="join">
+  <div class="join-box">
+    <h1>StoryWeaver</h1>
+    <div class="small" id="joinSub">Write a choose-your-own-adventure story together.</div>
+    <div id="studentJoin">
+      <label for="codeInput">Group code</label>
+      <input id="codeInput" maxlength="12" autocomplete="off" placeholder="FOX7">
+      <label for="nameInput">Your first name</label>
+      <input id="nameInput" maxlength="24" autocomplete="off" placeholder="e.g. Mia">
+      <div style="margin-top:14px"><button class="primary" id="joinBtn" style="width:100%">Join my group</button></div>
+      <div class="err" id="joinErr"></div>
+      <div class="small" style="margin-top:6px">Teacher? <a href="#teacher" id="toTeacher">Sign in here</a></div>
+    </div>
+    <div id="teacherJoin" class="hidden">
+      <label for="tEmail">Teacher e-mail</label>
+      <input id="tEmail" type="email" autocomplete="username">
+      <label for="tPass">Password</label>
+      <input id="tPass" type="password" autocomplete="current-password">
+      <div style="margin-top:14px"><button class="primary" id="tLoginBtn" style="width:100%">Sign in</button></div>
+      <div class="err" id="tErr"></div>
+      <div class="small" style="margin-top:6px"><a href="#" id="toStudent">Back to student join</a></div>
+    </div>
+    <div class="small" id="demoNote" style="margin-top:12px"></div>
+  </div>
+</div>
+
+<!-- ======================= TOP BAR ======================= -->
+<div id="top" class="hidden">
+  <div class="title" id="storyTitle">Story</div>
+  <span id="myChip" class="chip hidden"></span>
+  <span class="who" id="whoAmI"></span>
+  <select id="storyPicker" class="hidden hide-proj" style="width:auto;max-width:220px"></select>
+  <div class="grow"></div>
+  <span id="status"></span>
+  <label class="toggle small hide-proj" id="onlyMineWrap" style="margin:0"><input type="checkbox" id="onlyMine"> only my group</label>
+  <button id="newPassageBtn" class="primary hide-proj" title="New passage">+<span class="lbl"> New passage</span></button>
+  <button id="playBtn" title="Play the story">▶<span class="lbl"> Play</span></button>
+  <button id="teacherPanelBtn" class="hidden hide-proj" title="Teacher panel">⚙<span class="lbl"> Teacher panel</span></button>
+  <button id="projBtn" class="hidden" title="Projector mode">⛶</button>
+  <button id="leaveBtn" class="hide-proj" title="Leave">↩<span class="lbl" id="leaveLbl"> Leave</span></button>
+</div>
+<div id="closedBanner" class="hidden">Writing is paused by your teacher. You can still read and play the story.</div>
+
+<!-- ======================= MAP ======================= -->
+<div id="map" class="hidden">
+  <div id="world">
+    <svg id="arrows" width="1" height="1">
+      <defs>
+        <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5b6472"/></marker>
+        <marker id="ahb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b42318"/></marker>
+      </defs>
+      <g id="arrowG"></g>
+    </svg>
+    <div id="cards"></div>
+  </div>
+</div>
+<div id="zoom" class="hidden">
+  <button id="zIn" title="Zoom in">+</button>
+  <button id="zOut" title="Zoom out">−</button>
+  <button id="zFit" title="Show whole story">⤢</button>
+</div>
+<div id="legend" class="hidden"></div>
+
+<!-- ======================= PASSAGE EDITOR ======================= -->
+<div id="editor" class="side hidden">
+  <header><h2 id="edHead">Passage</h2><button id="edClose">Done</button></header>
+  <div class="body">
+    <div id="edOwner" class="small"></div>
+    <div id="edLockedMsg" class="warn hidden"></div>
+    <div id="edEditable">
+      <label for="edTitle">Passage name</label>
+      <input id="edTitle" maxlength="80">
+      <div id="edTitleErr" class="small" style="color:var(--danger)"></div>
+      <div id="edGroupRow" class="hidden">
+        <label for="edGroup">Belongs to</label>
+        <select id="edGroup"></select>
+      </div>
+      <label for="edText">Story text</label>
+      <textarea id="edText" placeholder="Write what happens here…"></textarea>
+      <div class="row" style="margin-top:8px"><button id="addChoiceBtn">+ Add a choice</button><button id="addImgBtn">🖼 Add picture</button><input type="file" id="imgFile" accept="image/*" class="hidden"><span class="small" id="saveState"></span></div>
+      <div class="hint">
+        <b>Choices</b> are links in double brackets:<br>
+        <code>[[Open the door->The Cellar]]</code><br>
+        The text before <code>-&gt;</code> is what the reader clicks. The name after it is the passage it goes to. If that passage doesn't exist yet, it is created for your group when you click <b>Done</b>.<br><b>Pictures:</b> click 🖼 Add picture or paste one into the text box. Only use pictures you made yourself or are allowed to use.
+      </div>
+    </div>
+    <div id="edReadonly" class="hidden">
+      <label>Story text</label>
+      <div class="readonly-text" id="edRoText"></div>
+    </div>
+    <div id="edImgs"></div>
+    <div class="linklist" id="edLinks"></div>
+  </div>
+  <footer>
+    <button id="edPlay">▶ Play from here</button>
+    <div class="grow"></div>
+    <button id="edDelete" class="danger">Delete</button>
+  </footer>
+</div>
+
+<!-- ======================= TEACHER PANEL ======================= -->
+<div id="tpanel" class="side hidden">
+  <header><h2>Teacher panel</h2><button id="tpClose">Close</button></header>
+  <div class="body">
+    <div class="tsec">
+      <h3>Stories</h3>
+      <div class="row"><input id="newStoryTitle" class="grow" placeholder="New story title"><button id="newStoryBtn" class="primary">Create</button></div>
+    </div>
+    <div id="tStoryArea" class="hidden">
+      <div class="tsec">
+        <h3>This story</h3>
+        <label for="tTitle">Title</label>
+        <div class="row"><input id="tTitle" class="grow"><button id="tTitleSave">Save</button></div>
+        <label for="tStart">Start passage</label>
+        <select id="tStart"></select>
+        <div class="toggle" style="margin-top:10px"><input type="checkbox" id="tOpen"><label for="tOpen" style="margin:0;color:var(--ink)">Students can write (uncheck to pause)</label></div>
+      </div>
+      <div class="tsec">
+        <h3>Groups and codes</h3>
+        <div id="tGroups"></div>
+        <div class="row" style="margin-top:8px"><input id="newGroupName" class="grow" placeholder="Group name, e.g. Group 1"><button id="newGroupBtn">Add group</button></div>
+        <div class="row" style="margin-top:8px"><button id="printCodesBtn">🖨 Print code cards</button></div>
+      </div>
+      <div class="tsec">
+        <h3>Story check</h3>
+        <div id="tChecks" class="small"></div>
+      </div>
+      <div class="tsec">
+        <h3>Export</h3>
+        <div class="row" style="flex-wrap:wrap">
+          <button id="expTwee">Twine file (.twee)</button>
+          <button id="expHtml">Playable story (.html)</button>
+          <button id="expJson">Backup (.json)</button>
+        </div>
+        <div class="small" style="margin-top:6px">Open the .twee file in Twine 2.6 or newer with <i>Library → Import</i>.</div>
+        <div class="row" style="margin-top:10px"><button id="impJsonBtn">Restore backup…</button><input type="file" id="impJson" accept=".json" class="hidden"></div>
+      </div>
+      <div class="tsec">
+        <h3>Danger zone</h3>
+        <button id="delStoryBtn" class="danger">Delete this story</button>
+      </div>
+    </div>
+  </div>
+  <footer><button id="tSignOut">Sign out</button></footer>
+</div>
+
+<!-- ======================= PLAYER ======================= -->
+<div id="player" class="hidden">
+  <div class="pbox">
+    <h2 id="pTitle"></h2>
+    <div class="ptext" id="pText"></div>
+    <div class="pnav">
+      <button id="pBack">← Back</button>
+      <button id="pRestart">↺ Restart</button>
+      <div class="grow"></div>
+      <button id="pClose" class="primary">Close</button>
+    </div>
+  </div>
+</div>
+
+<div id="printSheet"></div>
+<div id="toast"></div>
+
+<script type="module">
+/* =====================================================================
+   SETUP: paste your Firebase web config here (see SETUP.md).
+   Leave it as null to run in DEMO MODE (data stays in this browser;
+   open two tabs to see live sync).
+   ===================================================================== */
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyA0xk9iG50EwCLT7a5WfN4RHPdme4G0_SE",
+  authDomain: "storyweaver-burgbreite.firebaseapp.com",
+  databaseURL: "https://storyweaver-burgbreite-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "storyweaver-burgbreite",
+  storageBucket: "storyweaver-burgbreite.firebasestorage.app",
+  messagingSenderId: "1045201186671",
+  appId: "1:1045201186671:web:2e70053d2ae5cc628c829a"
+};
+
+const FB_VER = "10.12.2";
+const LOCK_STALE_MS = 45000;
+const LOCK_BEAT_MS = 15000;
+const COLORS = ["#2f5d8a","#c2410c","#15803d","#7e22ce","#be185d","#0e7490","#a16207","#4d7c0f","#b91c1c","#4338ca"];
+const TEACHER_GROUP = "_teacher";
+
+/* ============================ helpers ============================ */
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const uidGen = () => (crypto.randomUUID ? crypto.randomUUID() : (Date.now().toString(36)+Math.random().toString(36).slice(2)));
+const pid = () => "p" + Date.now().toString(36) + Math.random().toString(36).slice(2,7);
+function toast(msg){ const t=$("toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(toast._t); toast._t=setTimeout(()=>t.classList.remove("show"),2600); }
+function debounce(fn,ms){ let t; const d=(...a)=>{clearTimeout(t);t=setTimeout(()=>fn(...a),ms)}; d.flush=(...a)=>{clearTimeout(t);fn(...a)}; d.cancel=()=>clearTimeout(t); return d; }
+const lsGet = k => { try { return localStorage.getItem(k); } catch(e){ return null; } };
+const lsSet = (k,v) => { try { localStorage.setItem(k,v); } catch(e){} };
+const setHash = h => { try { history.replaceState(null,"", h ? "#"+h : location.pathname+location.search); } catch(e){} };
+const lsDel = k => { try { localStorage.removeItem(k); } catch(e){} };
+
+/* Link parsing, Harlowe/Twine style: [[label->Target]] [[Target<-label]] [[label|Target]] [[Target]] */
+const LINK_RE = /\[\[(.+?)\]\]/g;
+function parseLink(inner){
+  let i = inner.lastIndexOf("->");
+  if (i >= 0) return {label: inner.slice(0,i), target: inner.slice(i+2).trim(), form:"arrow"};
+  i = inner.indexOf("<-");
+  if (i >= 0) return {label: inner.slice(i+2), target: inner.slice(0,i).trim(), form:"rev"};
+  i = inner.lastIndexOf("|");
+  if (i >= 0) return {label: inner.slice(0,i), target: inner.slice(i+1).trim(), form:"pipe"};
+  return {label: inner, target: inner.trim(), form:"simple"};
+}
+function linksOf(text){
+  const out=[]; let m; LINK_RE.lastIndex=0;
+  while((m=LINK_RE.exec(text||""))) out.push(parseLink(m[1]));
+  return out;
+}
+function renameLinks(text, oldT, newT){
+  return (text||"").replace(LINK_RE, (full, inner) => {
+    const l = parseLink(inner);
+    if (l.target !== oldT) return full;
+    if (l.form==="arrow") return `[[${l.label}->${newT}]]`;
+    if (l.form==="rev") return `[[${newT}<-${l.label}]]`;
+    if (l.form==="pipe") return `[[${l.label}|${newT}]]`;
+    return `[[${newT}]]`;
+  });
+}
+
+const IMG_RE = /\{\{img:([\w-]+)\}\}/g;
+const imgIds = text => [...(text||"").matchAll(IMG_RE)].map(m=>m[1]);
+/* Split text into parts: {type:"text"|"link"|"img", ...} */
+function tokenize(text){
+  const out=[]; const re=/\[\[(.+?)\]\]|\{\{img:([\w-]+)\}\}/g; let last=0, m;
+  while((m=re.exec(text||""))){
+    if (m.index>last) out.push({type:"text", v:text.slice(last,m.index)});
+    if (m[1]!==undefined) out.push({type:"link", ...parseLink(m[1])}); else out.push({type:"img", id:m[2]});
+    last=m.index+m[0].length;
+  }
+  if (last<(text||"").length) out.push({type:"text", v:text.slice(last)});
+  return out;
+}
+/* Shrink a picture so it fits in the free database: max 900px, JPEG */
+async function shrinkImage(file){
+  const url=URL.createObjectURL(file);
+  const img=await new Promise((res,rej)=>{ const i=new Image(); i.onload=()=>res(i); i.onerror=rej; i.src=url; });
+  URL.revokeObjectURL(url);
+  let max=900, q=0.75, data="";
+  for (let tries=0; tries<6; tries++){
+    const sc=Math.min(1, max/Math.max(img.width,img.height));
+    const c=document.createElement("canvas"); c.width=Math.round(img.width*sc); c.height=Math.round(img.height*sc);
+    const g=c.getContext("2d"); g.fillStyle="#fff"; g.fillRect(0,0,c.width,c.height); g.drawImage(img,0,0,c.width,c.height);
+    data=c.toDataURL("image/jpeg", q);
+    if (data.length < 250000) return data;
+    max=Math.round(max*0.8); q=Math.max(0.5,q-0.07);
+  }
+  return data.length < 380000 ? data : null;
+}
+
+/* ============================ data layer ============================ */
+/* Common interface: init, uid, isTeacher, sub(path,cb), get, set, update, remove, lockTx, onDisc, teacherLogin, logout */
+
+function makeDemoStore(){
+  const KEY="storyweaver-demo-v1";
+  let tree = null;
+  try { tree = JSON.parse(lsGet(KEY) || "null"); } catch(e){}
+  if (!tree) tree = demoSeed();
+  let myUid = null;
+  try { myUid = sessionStorage.getItem("sw-demo-uid"); } catch(e){}
+  if (!myUid){ myUid = "u"+Math.random().toString(36).slice(2,9); try{sessionStorage.setItem("sw-demo-uid",myUid);}catch(e){} }
+  const subs = new Set();
+  let bc = null; try { bc = new BroadcastChannel("storyweaver-demo"); } catch(e){}
+  const split = p => p.split("/").filter(Boolean);
+  const getAt = p => split(p).reduce((o,k)=> (o==null?undefined:o[k]), tree);
+  function setAt(p,v){
+    const ks=split(p); let o=tree;
+    for(let i=0;i<ks.length-1;i++){ if(o[ks[i]]==null||typeof o[ks[i]]!=="object") o[ks[i]]={}; o=o[ks[i]]; }
+    const last=ks[ks.length-1];
+    if (v===null||v===undefined) delete o[last]; else o[last]=JSON.parse(JSON.stringify(v));
+  }
+  function changed(broadcast=true){
+    lsSet(KEY, JSON.stringify(tree));
+    if (broadcast && bc) bc.postMessage(tree);
+    subs.forEach(s => s.cb(clone(getAt(s.path))));
+  }
+  const clone = v => v===undefined ? null : JSON.parse(JSON.stringify(v));
+  if (bc) bc.onmessage = e => { tree = e.data; subs.forEach(s => s.cb(clone(getAt(s.path)))); };
+  const disc = [];
+  window.addEventListener("pagehide", ()=>{ disc.forEach(p=>setAt(p,null)); if(disc.length) changed(); });
+  const S = {
+    demo:true, uid:myUid, isTeacher:false, email:null,
+    async init(){ },
+    sub(path,cb){ const s={path,cb}; subs.add(s); setTimeout(()=>cb(clone(getAt(path))),0); return ()=>subs.delete(s); },
+    async get(path){ return clone(getAt(path)); },
+    async set(path,v){ setAt(path,v); changed(); },
+    async update(obj){ for(const [p,v] of Object.entries(obj)) setAt(p,v); changed(); },
+    async remove(path){ setAt(path,null); changed(); },
+    async lockTx(path, fn){ const cur=clone(getAt(path)); const nv=fn(cur); if(nv===undefined) return {committed:false, value:cur}; setAt(path,nv); changed(); return {committed:true, value:nv}; },
+    onDisc(path){ if(!disc.includes(path)) disc.push(path); },
+    cancelDisc(path){ const i=disc.indexOf(path); if(i>=0) disc.splice(i,1); },
+    async teacherLogin(email, pass){ if(pass!=="demo") throw new Error("In demo mode the teacher password is: demo"); S.isTeacher=true; S.email=email||"teacher@demo"; },
+    async logout(){ S.isTeacher=false; },
+    async joinCode(code){ /* rules emulation */ const c = getAt("codes/"+code); if(!c) throw new Error("nocode"); setAt("members/"+myUid, code); changed(); return clone(c); },
+    async allCodes(){ return clone(getAt("codes")) || {}; },
+    resetDemo(){ tree = demoSeed(); changed(); }
+  };
+  return S;
+}
+
+function demoSeed(){
+  const s="demo-story";
+  const P = (id,title,text,group,x,y)=>({[id]:{title,text,group,x,y,by:"Mr Archer"}});
+  return {
+    codes:{ FOX7:{story:s,group:"g1"}, OWL3:{story:s,group:"g2"}, BEAR5:{story:s,group:"g3"} },
+    stories:{ [s]:{
+      meta:{title:"The Lost Key of Wernigerode", open:true, start:"p0", ifid:uidGen().toUpperCase(), created:Date.now()},
+      groups:{ g1:{name:"Group 1",color:COLORS[0]}, g2:{name:"Group 2",color:COLORS[1]}, g3:{name:"Group 3",color:COLORS[2]} },
+      passages:{
+        ...P("p0","Start","It is the last day before the winter holidays. In the castle shop you find an old iron key with a note: \"Use me before midnight.\"\n\nWhat do you do?\n\n[[Climb up to the castle->Group 1 Start]]\n[[Take the steam train into the mountains->Group 2 Start]]\n[[Go down into the old town->Group 3 Start]]",TEACHER_GROUP,80,260),
+        ...P("p1","Group 1 Start","",  "g1",380,90),
+        ...P("p2","Group 2 Start","",  "g2",380,260),
+        ...P("p3","Group 3 Start","",  "g3",380,430)
+      }
+    }}
+  };
+}
+
+async function makeFirebaseStore(cfg){
+  const [{initializeApp},A,D] = await Promise.all([
+    import(`https://www.gstatic.com/firebasejs/${FB_VER}/firebase-app.js`),
+    import(`https://www.gstatic.com/firebasejs/${FB_VER}/firebase-auth.js`),
+    import(`https://www.gstatic.com/firebasejs/${FB_VER}/firebase-database.js`)
+  ]);
+  const app = initializeApp(cfg);
+  const auth = A.getAuth(app);
+  const db = D.getDatabase(app);
+  const r = p => D.ref(db, p);
+  const S = {
+    demo:false, uid:null, isTeacher:false, email:null,
+    async init(){
+      await new Promise(res => { const un = A.onAuthStateChanged(auth, u => { un(); res(u); }); });
+      if (!auth.currentUser) await A.signInAnonymously(auth);
+      S.uid = auth.currentUser.uid;
+      S.isTeacher = !!auth.currentUser.email; S.email = auth.currentUser.email || null;
+      D.onValue(r(".info/connected"), snap => setStatus(snap.val() ? "● live" : "○ reconnecting…"));
+    },
+    sub(path,cb){ return D.onValue(r(path), snap => cb(snap.val()), err => { console.error(err); toast("No access: "+path); }); },
+    async get(path){ return (await D.get(r(path))).val(); },
+    set(path,v){ return D.set(r(path), v); },
+    update(obj){ return D.update(r("/"), obj); },
+    remove(path){ return D.remove(r(path)); },
+    async lockTx(path, fn){ const res = await D.runTransaction(r(path), cur => { const nv = fn(cur); return nv===undefined ? undefined : nv; }); return {committed:res.committed, value:res.snapshot.val()}; },
+    onDisc(path){ D.onDisconnect(r(path)).remove(); },
+    cancelDisc(path){ D.onDisconnect(r(path)).cancel(); },
+    async teacherLogin(email, pass){
+      await A.signInWithEmailAndPassword(auth, email, pass);
+      S.uid = auth.currentUser.uid; S.isTeacher = true; S.email = auth.currentUser.email;
+    },
+    async logout(){ await A.signOut(auth); await A.signInAnonymously(auth); S.uid=auth.currentUser.uid; S.isTeacher=false; S.email=null; },
+    async joinCode(code){
+      const c = (await D.get(r("codes/"+code))).val();
+      if (!c) throw new Error("nocode");
+      await D.set(r("members/"+S.uid), code);
+      return c;
+    },
+    async allCodes(){ return (await D.get(r("codes"))).val() || {}; }
+  };
+  return S;
+}
+
+/* ============================ app state ============================ */
+let store = null;
+const st = {
+  mode:"student",      // student | teacher
+  storyId:null, group:null, name:"", code:null,
+  meta:{}, groups:{}, passages:{}, locks:{}, images:{},
+  stories:{}, codes:{},
+  selected:null, editing:null, editingEditable:false,
+  view:{x:40,y:40,z:1}, fittedOnce:false,
+  unsub:[], onlyMine:false
+};
+function setStatus(s){ $("status").textContent = s; }
+
+/* ============================ boot ============================ */
+(async function boot(){
+  try {
+    store = FIREBASE_CONFIG ? await makeFirebaseStore(FIREBASE_CONFIG) : makeDemoStore();
+    await store.init();
+  } catch(e){
+    console.error(e);
+    $("joinErr").textContent = "Could not connect to the database. Check the internet connection or the Firebase settings.";
+    return;
+  }
+  if (store.demo){
+    $("demoNote").innerHTML = "<b>Demo mode</b> – nothing is saved online. Try codes <span class='code'>FOX7</span> <span class='code'>OWL3</span> <span class='code'>BEAR5</span>, teacher password <span class='code'>demo</span>. Open two tabs to see live updates. <a href='#' id='resetDemo'>Reset demo</a>";
+    $("resetDemo").onclick = e => { e.preventDefault(); store.resetDemo(); toast("Demo reset"); };
+    setStatus("● demo");
+  }
+  wireUI();
+  if (location.hash === "#teacher") showTeacherLogin(true);
+  // Auto-resume
+  if (store.isTeacher){ enterTeacher(); return; }
+  const saved = JSON.parse(lsGet("sw-student") || "null");
+  if (saved && saved.code){
+    $("codeInput").value = saved.code; $("nameInput").value = saved.name || "";
+    if (location.hash !== "#teacher") await joinAsStudent(saved.code, saved.name, true);
+  }
+})();
+
+function showTeacherLogin(on){
+  $("studentJoin").classList.toggle("hidden", on);
+  $("teacherJoin").classList.toggle("hidden", !on);
+  $("joinSub").textContent = on ? "Teacher sign-in" : "Write a choose-your-own-adventure story together.";
+}
+
+async function joinAsStudent(code, name, silent){
+  code = (code||"").trim().toUpperCase().replace(/\s+/g,"");
+  name = (name||"").trim().slice(0,24);
+  $("joinErr").textContent = "";
+  if (!code){ $("joinErr").textContent = "Type your group code."; return; }
+  if (!name){ if(!silent) $("joinErr").textContent = "Type your first name."; return; }
+  try {
+    const c = await store.joinCode(code);
+    st.mode="student"; st.storyId=c.story; st.group=c.group; st.name=name; st.code=code;
+    lsSet("sw-student", JSON.stringify({code,name}));
+    enterStory();
+  } catch(e){
+    console.error(e);
+    if (!silent) $("joinErr").textContent = (e.message==="nocode") ? "That code doesn't exist. Check with your teacher." : "Could not join. Try again.";
+  }
+}
+
+async function enterTeacher(){
+  st.mode="teacher"; st.group=TEACHER_GROUP; st.name="Teacher";
+  $("join").classList.add("hidden");
+  showShell();
+  $("storyPicker").classList.remove("hidden");
+  $("teacherPanelBtn").classList.remove("hidden");
+  $("projBtn").classList.remove("hidden");
+  $("whoAmI").textContent = store.email || "teacher";
+  $("leaveLbl").textContent = " Sign out"; $("leaveBtn").title="Sign out";
+  st.unsub.push(store.sub("stories", v => {
+    st.stories = v || {};
+    renderStoryPicker();
+    if (!st.storyId || !st.stories[st.storyId]){
+      const ids = Object.keys(st.stories);
+      const last = lsGet("sw-teacher-story");
+      const pick = ids.includes(last) ? last : ids[0];
+      if (pick) selectTeacherStory(pick); else { clearStory(); openTeacherPanel(); }
+    }
+  }));
+  refreshCodes();
+}
+async function refreshCodes(){ try { st.codes = await store.allCodes(); } catch(e){ st.codes={}; } renderTeacherPanel(); }
+
+function renderStoryPicker(){
+  const sel=$("storyPicker");
+  const ids=Object.keys(st.stories).sort((a,b)=>(st.stories[b].meta?.created||0)-(st.stories[a].meta?.created||0));
+  sel.innerHTML = ids.map(id=>`<option value="${esc(id)}" ${id===st.storyId?"selected":""}>${esc(st.stories[id].meta?.title||"Untitled")}</option>`).join("") || `<option>(no stories yet)</option>`;
+}
+function selectTeacherStory(id){
+  st.storyId=id; lsSet("sw-teacher-story", id); st.fittedOnce=false;
+  applyStory(st.stories[id]);
+  if (st.storySub) st.storySub();
+  st.storySub = store.sub("stories/"+id, v => { if (v) applyStory(v); });
+}
+function clearStory(){ st.meta={}; st.groups={}; st.passages={}; st.locks={}; st.images={}; render(); }
+
+function showShell(){
+  ["top","map","zoom","legend"].forEach(i=>$(i).classList.remove("hidden"));
+}
+
+function enterStory(){
+  $("join").classList.add("hidden");
+  showShell();
+  st.fittedOnce=false;
+  if (st.storySub) st.storySub();
+  st.storySub = store.sub("stories/"+st.storyId, v => {
+    if (!v){ toast("This story was deleted."); return; }
+    applyStory(v);
+  });
+}
+
+function applyStory(v){
+  st.meta = v.meta || {}; st.groups = v.groups || {}; st.passages = v.passages || {}; st.locks = v.locks || {}; st.images = v.images || {};
+  // if a passage I'm editing got deleted
+  if (st.editing && !st.passages[st.editing]) closeEditor(true);
+  render();
+  if (!st.fittedOnce && Object.keys(st.passages).length){ st.fittedOnce=true; fitView(); }
+}
+
+/* ============================ permissions ============================ */
+function canWrite(){ return st.mode==="teacher" || st.meta.open === true; }
+function canEditPassage(p){ if(!p) return false; if(st.mode==="teacher") return true; return canWrite() && p.group === st.group; }
+function lockOf(id){
+  const l = st.locks[id];
+  if (!l) return null;
+  if (Date.now() - (l.at||0) > LOCK_STALE_MS) return null;
+  if (l.uid === store.uid) return null;
+  return l;
+}
+function groupColor(g){ if (g===TEACHER_GROUP) return "#5b6472"; return st.groups[g]?.color || "#999"; }
+function groupName(g){ if (g===TEACHER_GROUP) return "Teacher"; return st.groups[g]?.name || "?"; }
+function titleMap(){ const m={}; for(const [id,p] of Object.entries(st.passages)) m[p.title]=id; return m; }
+
+/* ============================ rendering ============================ */
+function render(){
+  $("storyTitle").textContent = st.meta.title || "Story";
+  document.title = (st.meta.title || "StoryWeaver") + " – StoryWeaver";
+  const chip = $("myChip");
+  if (st.mode==="student" && st.group){
+    chip.classList.remove("hidden"); chip.style.background = groupColor(st.group); chip.textContent = groupName(st.group);
+    $("whoAmI").textContent = st.name;
+  } else chip.classList.add("hidden");
+  $("closedBanner").classList.toggle("hidden", st.mode==="teacher" || st.meta.open===true || !st.storyId);
+  $("newPassageBtn").disabled = !canWrite() || !st.storyId;
+  renderLegend();
+  renderCards();
+  renderArrows();
+  if (st.editing) refreshEditor();
+  if (!$("tpanel").classList.contains("hidden")) renderTeacherPanel();
+}
+
+function renderLegend(){
+  const gs = Object.entries(st.groups);
+  $("legend").innerHTML = gs.map(([g,v])=>`<span class="li"><span class="sw" style="background:${esc(v.color)}"></span>${esc(v.name)}</span>`).join("")
+    + `<span class="li"><span class="sw" style="background:#5b6472"></span>Teacher</span>`;
+}
+
+function visiblePassages(){
+  const all = Object.entries(st.passages);
+  if (st.onlyMine && st.mode==="student") return all.filter(([,p])=>p.group===st.group || p.group===TEACHER_GROUP);
+  return all;
+}
+
+function renderCards(){
+  const box = $("cards");
+  const seen = new Set();
+  for (const [id,p] of visiblePassages()){
+    seen.add(id);
+    let el = box.querySelector(`[data-id="${id}"]`);
+    if (!el){ el = document.createElement("div"); el.className="card"; el.dataset.id=id; box.appendChild(el); attachCardEvents(el); }
+    if (!(st.drag && st.drag.id===id)){ el.style.left=(p.x||0)+"px"; el.style.top=(p.y||0)+"px"; }
+    el.style.borderLeftColor = groupColor(p.group);
+    const mine = canEditPassage(p);
+    el.classList.toggle("mine", mine);
+    el.classList.toggle("other", st.mode==="student" && p.group!==st.group && p.group!==TEACHER_GROUP);
+    el.classList.toggle("start", st.meta.start===id);
+    el.classList.toggle("selected", st.editing===id);
+    const lk = lockOf(id);
+    const txt = (p.text||"").replace(IMG_RE,"🖼 ").replace(LINK_RE, (m,i)=>"› "+parseLink(i).label).trim();
+    el.innerHTML = `${st.meta.start===id?'<span class="badge">START</span>':''}<div class="t">${esc(p.title)}</div>`
+      + `<div class="x ${txt?'':'empty'}">${txt?esc(txt):'(still empty)'}</div>`
+      + (lk?`<span class="lock">✎ ${esc(lk.name)}</span>`:"");
+  }
+  box.querySelectorAll(".card").forEach(el=>{ if(!seen.has(el.dataset.id)) el.remove(); });
+}
+
+function cardRect(p){ const w=170,h=96; return {x:p.x||0,y:p.y||0,w,h,cx:(p.x||0)+w/2,cy:(p.y||0)+h/2}; }
+function edgePoint(r, tx, ty){
+  // point on rectangle border toward (tx,ty)
+  const dx=tx-r.cx, dy=ty-r.cy; if(!dx&&!dy) return {x:r.cx,y:r.cy};
+  const sx = (r.w/2)/Math.abs(dx||1e-9), sy=(r.h/2)/Math.abs(dy||1e-9); const s=Math.min(sx,sy);
+  return {x:r.cx+dx*s, y:r.cy+dy*s};
+}
+function renderArrows(){
+  const g=$("arrowG"); const tm=titleMap(); const vis=new Map(visiblePassages());
+  let html=""; let maxX=0,maxY=0;
+  for (const [id,p] of vis){
+    const a = cardRect(livePos(id,p));
+    maxX=Math.max(maxX,a.x+a.w+200); maxY=Math.max(maxY,a.y+a.h+200);
+    const done=new Set();
+    for (const l of linksOf(p.text)){
+      if (done.has(l.target)) continue; done.add(l.target);
+      const tid = tm[l.target];
+      if (tid && tid===id) continue;
+      if (tid && vis.has(tid)){
+        const b = cardRect(livePos(tid, st.passages[tid]));
+        const s = edgePoint(a,b.cx,b.cy), e = edgePoint(b,a.cx,a.cy);
+        const mx=(s.x+e.x)/2, my=(s.y+e.y)/2; const nx=-(e.y-s.y)*0.12, ny=(e.x-s.x)*0.12;
+        html += `<path d="M${s.x},${s.y} Q${mx+nx},${my+ny} ${e.x},${e.y}" fill="none" stroke="#5b6472" stroke-width="1.8" marker-end="url(#ah)"/>`;
+      } else if (!tid){
+        const s = {x:a.x+a.w, y:a.cy}; const e={x:s.x+50,y:s.y+30};
+        html += `<path d="M${s.x},${s.y} L${e.x},${e.y}" fill="none" stroke="#b42318" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#ahb)"/>`
+             +  `<text x="${e.x+4}" y="${e.y+12}" font-size="12" fill="#b42318">${esc(l.target)}?</text>`;
+      }
+    }
+  }
+  g.innerHTML = html;
+  const svg=$("arrows"); svg.setAttribute("width",maxX); svg.setAttribute("height",maxY);
+}
+function livePos(id,p){ if (st.drag && st.drag.id===id) return {...p, x:st.drag.x, y:st.drag.y}; return p; }
+
+/* ============================ pan / zoom / drag ============================ */
+function applyView(){ $("world").style.transform = `translate(${st.view.x}px,${st.view.y}px) scale(${st.view.z})`; }
+function screenToWorld(cx,cy){ const r=$("map").getBoundingClientRect(); return {x:(cx-r.left-st.view.x)/st.view.z, y:(cy-r.top-st.view.y)/st.view.z}; }
+function zoomAt(f, cx, cy){
+  const r=$("map").getBoundingClientRect();
+  if (cx==null){ cx=r.left+r.width/2; cy=r.top+r.height/2; }
+  const w = screenToWorld(cx,cy);
+  st.view.z = Math.min(2.5, Math.max(0.2, st.view.z*f));
+  st.view.x = cx - r.left - w.x*st.view.z; st.view.y = cy - r.top - w.y*st.view.z;
+  applyView();
+}
+function fitView(){
+  const ps=Object.values(st.passages); const r=$("map").getBoundingClientRect();
+  if (!ps.length){ st.view={x:40,y:40,z:1}; applyView(); return; }
+  let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+  ps.forEach(p=>{x0=Math.min(x0,p.x||0);y0=Math.min(y0,p.y||0);x1=Math.max(x1,(p.x||0)+170);y1=Math.max(y1,(p.y||0)+96);});
+  const pad=60; const z=Math.min(1.4, Math.max(0.2, Math.min((r.width-pad*2)/(x1-x0||1),(r.height-pad*2)/(y1-y0||1))));
+  st.view={z, x: r.width/2-((x0+x1)/2)*z, y: r.height/2-((y0+y1)/2)*z};
+  applyView();
+}
+
+function attachCardEvents(el){
+  el.addEventListener("pointerdown", e=>{
+    if (e.button!==0) return;
+    e.stopPropagation();
+    const id=el.dataset.id, p=st.passages[id]; if(!p) return;
+    const w = screenToWorld(e.clientX,e.clientY);
+    st.press = {id, sx:e.clientX, sy:e.clientY, ox:w.x-(p.x||0), oy:w.y-(p.y||0), moved:false, can:canEditPassage(p)};
+    el.setPointerCapture(e.pointerId);
+  });
+  el.addEventListener("pointermove", e=>{
+    if (st.pinch) return;
+    const pr=st.press; if(!pr || pr.id!==el.dataset.id) return;
+    if (!pr.moved && Math.hypot(e.clientX-pr.sx,e.clientY-pr.sy) < 5) return;
+    if (!pr.can){
+      // not your group's card: dragging it moves the map instead
+      if (!pr.moved){ pr.moved=true; pr.vx=st.view.x; pr.vy=st.view.y; if(!pr.warned){ pr.warned=true; const p=st.passages[pr.id]; if(p && st.mode==="student" && p.group!==st.group) toast(`Only ${groupName(p.group)} can move this card.`); } }
+      st.view.x=pr.vx+(e.clientX-pr.sx); st.view.y=pr.vy+(e.clientY-pr.sy); applyView();
+      return;
+    }
+    pr.moved=true;
+    const w = screenToWorld(e.clientX,e.clientY);
+    st.drag = {id:pr.id, x:Math.round(w.x-pr.ox), y:Math.round(w.y-pr.oy)};
+    el.style.left=st.drag.x+"px"; el.style.top=st.drag.y+"px";
+    renderArrows();
+  });
+  el.addEventListener("pointerup", async e=>{
+    const pr=st.press; st.press=null; if(!pr || pr.id!==el.dataset.id) return;
+    if (pr.moved && !pr.can) return;
+    if (pr.moved && st.drag){
+      const {id,x,y}=st.drag; st.drag=null;
+      try { await store.update({[`stories/${st.storyId}/passages/${id}/x`]:x, [`stories/${st.storyId}/passages/${id}/y`]:y}); }
+      catch(err){ toast("Could not move this passage."); render(); }
+    } else openEditor(pr.id);
+  });
+}
+
+function wireMap(){
+  const map=$("map");
+  // two-finger pinch zoom (touch screens)
+  const ptrs=new Map();
+  map.addEventListener("pointerdown", e=>{
+    ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if (ptrs.size===2){
+      const [a,b]=[...ptrs.values()];
+      const mid={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
+      if (st.drag){ st.drag=null; renderCards(); renderArrows(); }
+      st.press=null; st.pan=null; map.classList.remove("panning");
+      st.pinch={d0:Math.hypot(a.x-b.x,a.y-b.y)||1, z0:st.view.z, w0:screenToWorld(mid.x,mid.y)};
+    }
+  }, true);
+  map.addEventListener("pointermove", e=>{
+    if (!ptrs.has(e.pointerId)) return;
+    ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if (st.pinch && ptrs.size>=2){
+      const [a,b]=[...ptrs.values()]; const r=map.getBoundingClientRect();
+      const mid={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
+      const z=Math.min(2.5,Math.max(0.2, st.pinch.z0*Math.hypot(a.x-b.x,a.y-b.y)/st.pinch.d0));
+      st.view={z, x:mid.x-r.left-st.pinch.w0.x*z, y:mid.y-r.top-st.pinch.w0.y*z};
+      applyView();
+    }
+  }, true);
+  const pend=e=>{ ptrs.delete(e.pointerId); if(ptrs.size<2) st.pinch=null; };
+  map.addEventListener("pointerup", pend, true); map.addEventListener("pointercancel", pend, true);
+  map.addEventListener("pointerdown", e=>{
+    if (e.target.closest(".card")) return;
+    st.pan={sx:e.clientX, sy:e.clientY, vx:st.view.x, vy:st.view.y}; map.classList.add("panning"); map.setPointerCapture(e.pointerId);
+  });
+  map.addEventListener("pointermove", e=>{ if(!st.pan || st.pinch) return; st.view.x=st.pan.vx+(e.clientX-st.pan.sx); st.view.y=st.pan.vy+(e.clientY-st.pan.sy); applyView(); });
+  const end=()=>{ st.pan=null; map.classList.remove("panning"); };
+  map.addEventListener("pointerup", end); map.addEventListener("pointercancel", end);
+  map.addEventListener("wheel", e=>{ e.preventDefault(); zoomAt(e.deltaY<0?1.1:1/1.1, e.clientX, e.clientY); }, {passive:false});
+  map.addEventListener("dblclick", e=>{ if(e.target.closest(".card")) return; if(!canWrite()) return; const w=screenToWorld(e.clientX,e.clientY); newPassage(Math.round(w.x-85), Math.round(w.y-48)); });
+  $("zIn").onclick=()=>zoomAt(1.2); $("zOut").onclick=()=>zoomAt(1/1.2); $("zFit").onclick=fitView;
+  applyView();
+}
+
+/* ============================ passages ============================ */
+function uniqueTitle(base){
+  const tm=titleMap(); if(!tm[base]) return base;
+  let i=2; while(tm[`${base} ${i}`]) i++; return `${base} ${i}`;
+}
+function freeSpot(nearX, nearY){
+  const ps=Object.values(st.passages);
+  let x=nearX, y=nearY, tries=0;
+  while (ps.some(p=>Math.abs((p.x||0)-x)<180 && Math.abs((p.y||0)-y)<106) && tries<60){ y+=120; tries++; if(tries%5===0){ x+=200; y=nearY; } }
+  return {x,y};
+}
+async function newPassage(x,y,title){
+  if (!st.storyId) return;
+  if (!canWrite()){ toast("Writing is paused."); return; }
+  if (x==null){ const r=$("map").getBoundingClientRect(); const w=screenToWorld(r.left+r.width/2-85, r.top+r.height/2-48); ({x,y}=freeSpot(Math.round(w.x),Math.round(w.y))); }
+  const id=pid();
+  const p={title: uniqueTitle(title||"Untitled passage"), text:"", group: st.group, x, y, by: st.name, at: Date.now()};
+  try { await store.set(`stories/${st.storyId}/passages/${id}`, p); st.passages[id]=p; openEditor(id); }
+  catch(e){ console.error(e); toast("Could not create the passage."); }
+}
+
+/* ---- editor ---- */
+let beatTimer=null;
+const saveText = debounce(async (id,text)=>{
+  if (!st.passages[id]) return;
+  $("saveState").textContent="saving…";
+  try { await store.set(`stories/${st.storyId}/passages/${id}/text`, text); st.passages[id].text=text; $("saveState").textContent="saved ✓"; }
+  catch(e){ $("saveState").textContent="⚠ not saved"; toast("Not saved – is writing paused?"); }
+}, 700);
+
+async function acquireLock(id){
+  const path=`stories/${st.storyId}/locks/${id}`;
+  try {
+    const res = await store.lockTx(path, cur => {
+      if (cur && cur.uid!==store.uid && Date.now()-(cur.at||0) < LOCK_STALE_MS) return undefined; // abort
+      return {uid:store.uid, name:st.name, at:Date.now()};
+    });
+    if (!res.committed) return false;
+    store.onDisc(path);
+    clearInterval(beatTimer);
+    beatTimer=setInterval(()=>{ if(st.editing===id) store.set(path,{uid:store.uid,name:st.name,at:Date.now()}).catch(()=>{}); },LOCK_BEAT_MS);
+    return true;
+  } catch(e){ console.warn("lock failed",e); return st.mode==="teacher"; }
+}
+async function releaseLock(id){
+  clearInterval(beatTimer);
+  const path=`stories/${st.storyId}/locks/${id}`;
+  try { store.cancelDisc(path); const cur=st.locks[id]; if(!cur || cur.uid===store.uid) await store.remove(path); } catch(e){}
+}
+
+async function openEditor(id){
+  if (st.editing && st.editing!==id) await closeEditor();
+  const p=st.passages[id]; if(!p) return;
+  st.editing=id; st.origTitle=p.title;
+  let editable = canEditPassage(p);
+  if (editable){ editable = await acquireLock(id); }
+  st.editingEditable = editable;
+  $("tpanel").classList.add("hidden");
+  $("editor").classList.remove("hidden");
+  $("edTitle").value=p.title; $("edText").value=p.text||""; $("edTitleErr").textContent=""; $("saveState").textContent="";
+  $("edEditable").classList.toggle("hidden", !editable);
+  $("edReadonly").classList.toggle("hidden", editable);
+  $("edDelete").classList.toggle("hidden", !editable || st.meta.start===id);
+  $("edGroupRow").classList.toggle("hidden", st.mode!=="teacher");
+  if (st.mode==="teacher"){
+    $("edGroup").innerHTML = `<option value="${TEACHER_GROUP}">Teacher</option>` + Object.entries(st.groups).map(([g,v])=>`<option value="${esc(g)}">${esc(v.name)}</option>`).join("");
+    $("edGroup").value=p.group;
+  }
+  refreshEditor();
+  renderCards();
+  if (editable && !(p.text||"").trim()) setTimeout(()=>$("edText").focus(),50);
+}
+function refreshEditor(){
+  const id=st.editing, p=st.passages[id]; if(!p) return;
+  $("edHead").textContent = p.title;
+  $("edOwner").innerHTML = `<span class="chip" style="background:${esc(groupColor(p.group))}">${esc(groupName(p.group))}</span> ${p.by?`· last written by ${esc(p.by)}`:""}`;
+  const lk=lockOf(id);
+  const msg=$("edLockedMsg");
+  if (!st.editingEditable){
+    $("edRoText").textContent = p.text || "(still empty)";
+    if (lk) { msg.textContent=`✎ ${lk.name} is editing this passage right now.`; msg.classList.remove("hidden"); }
+    else if (st.mode==="student" && p.group!==st.group){ msg.textContent = p.group===TEACHER_GROUP ? "Your teacher wrote this passage. You can read it." : `This passage belongs to ${groupName(p.group)}. You can read it, but not change it.`; msg.classList.remove("hidden"); }
+    else if (!canWrite()){ msg.textContent="Writing is paused by your teacher."; msg.classList.remove("hidden"); }
+    else msg.classList.add("hidden");
+  } else msg.classList.add("hidden");
+  // pictures + link list
+  const tm=titleMap(); const text = st.editingEditable ? $("edText").value : (p.text||"");
+  const ids=imgIds(text);
+  $("edImgs").innerHTML = ids.map(i=>`<div class="edthumb">${st.images[i]?`<img src="${esc(st.images[i].data)}" alt="">`:"(loading…)"}${st.editingEditable?`<button data-rmimg="${esc(i)}" style="padding:2px 8px;font-size:12px">Remove</button>`:""}</div>`).join("");
+  $("edImgs").querySelectorAll("[data-rmimg]").forEach(b=>b.onclick=()=>removeImage(b.dataset.rmimg));
+  const ls=linksOf(text);
+  $("edLinks").innerHTML = ls.length ? "<b>Choices in this passage:</b><br>" + ls.map(l=>`→ ${esc(l.label)} <span class="${tm[l.target]?'':'broken'}">(${esc(l.target)}${tm[l.target]?'':' – will be created'})</span>`).join("<br>")
+    : `<span class="small">No choices yet – this passage is an ending.</span>`;
+}
+
+async function commitTitle(){
+  const id=st.editing, p=st.passages[id]; if(!p || !st.editingEditable) return true;
+  const nt=$("edTitle").value.trim().replace(/\s+/g," ");
+  const old=st.origTitle;
+  if (!nt){ $("edTitleErr").textContent="The passage needs a name."; return false; }
+  if (nt===old) return true;
+  if (/[\[\]]|->|<-|\|/.test(nt)){ $("edTitleErr").textContent="Names can't contain [ ] | -> or <-"; return false; }
+  const tm=titleMap(); if (tm[nt] && tm[nt]!==id){ $("edTitleErr").textContent="Another passage already has this name."; return false; }
+  const upd={[`stories/${st.storyId}/passages/${id}/title`]:nt};
+  // update links in passages I may edit (and not locked by someone else)
+  let skipped=0;
+  for (const [oid,op] of Object.entries(st.passages)){
+    if (oid===id) continue;
+    if (!linksOf(op.text).some(l=>l.target===old)) continue;
+    if (canEditPassage(op) && !lockOf(oid)) upd[`stories/${st.storyId}/passages/${oid}/text`] = renameLinks(op.text, old, nt);
+    else skipped++;
+  }
+  try { await store.update(upd); st.origTitle=nt; p.title=nt; if(skipped) toast(`${skipped} link(s) from other groups still use the old name.`); return true; }
+  catch(e){ $("edTitleErr").textContent="Could not rename."; return false; }
+}
+
+async function createMissingTargets(id){
+  const p=st.passages[id]; if(!p) return;
+  const tm=titleMap(); const missing=[...new Set(linksOf(p.text).map(l=>l.target).filter(t=>t && !tm[t]))];
+  if (!missing.length || !canWrite()) return;
+  const upd={}; let k=0;
+  for (const t of missing){
+    if (/[\[\]]|\|/.test(t) || t.length>80) continue;
+    const spot=freeSpot((p.x||0)+220, (p.y||0)+k*120 - (missing.length-1)*60);
+    const nid=pid(); upd[`stories/${st.storyId}/passages/${nid}`]={title:t,text:"",group: st.mode==="teacher" ? p.group : st.group, x:spot.x, y:spot.y, by:st.name, at:Date.now()};
+    st.passages[nid]=upd[`stories/${st.storyId}/passages/${nid}`]; k++;
+  }
+  try { await store.update(upd); if(k) toast(`Created ${k} new passage${k>1?"s":""} for your choices.`); } catch(e){ toast("Could not create the new passages."); }
+}
+
+async function closeEditor(silent){
+  const id=st.editing; if(!id){ $("editor").classList.add("hidden"); return true; }
+  if (st.editingEditable && !silent){
+    const ok = await commitTitle(); if(!ok) return false;
+    const text=$("edText").value;
+    if (st.passages[id] && text !== st.passages[id].text) saveText.flush(id,text); else saveText.cancel();
+    if (st.passages[id]) st.passages[id].text=text;
+    await createMissingTargets(id);
+  }
+  if (st.editingEditable) await releaseLock(id);
+  st.editing=null; st.editingEditable=false;
+  $("editor").classList.add("hidden");
+  renderCards();
+  return true;
+}
+
+async function addImage(file){
+  const id=st.editing, p=st.passages[id]; if(!p || !file) return;
+  if (!/^image\//.test(file.type)){ toast("That isn't a picture."); return; }
+  $("saveState").textContent="uploading picture…";
+  let data=null; try { data=await shrinkImage(file); } catch(e){}
+  if (!data){ $("saveState").textContent=""; toast("This picture is too big or can't be read."); return; }
+  const iid="i"+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
+  const ta=$("edText"); const tok=`{{img:${iid}}}`;
+  const pos = ta.selectionStart ?? ta.value.length;
+  const before=ta.value.slice(0,pos), after=ta.value.slice(pos);
+  const newText = before + (before && !before.endsWith("\n")?"\n":"") + tok + "\n" + after;
+  try {
+    await store.update({[`stories/${st.storyId}/images/${iid}`]:{data, group:p.group, by:st.name, at:Date.now()},
+                        [`stories/${st.storyId}/passages/${id}/text`]:newText});
+    st.images[iid]={data,group:p.group}; ta.value=newText; p.text=newText; $("saveState").textContent="picture added ✓"; refreshEditor();
+  } catch(e){ console.error(e); $("saveState").textContent=""; toast("Could not upload the picture."); }
+}
+async function removeImage(iid){
+  const id=st.editing, p=st.passages[id]; if(!p) return;
+  const ta=$("edText"); const newText=ta.value.split(`{{img:${iid}}}`).join("").replace(/\n{3,}/g,"\n\n");
+  try { await store.update({[`stories/${st.storyId}/passages/${id}/text`]:newText, [`stories/${st.storyId}/images/${iid}`]:null}); ta.value=newText; p.text=newText; refreshEditor(); }
+  catch(e){ toast("Could not remove the picture."); }
+}
+
+function addChoice(){
+  const label = prompt("What does the reader click? (e.g. Open the door)"); if(!label) return;
+  const target = prompt("Name of the passage it leads to (new or existing):", label); if(!target) return;
+  const ta=$("edText"); const pre = ta.value && !ta.value.endsWith("\n") ? "\n" : "";
+  ta.value += `${pre}[[${label.trim()}->${target.trim()}]]`;
+  saveText(st.editing, ta.value); refreshEditor();
+}
+
+async function deletePassage(){
+  const id=st.editing, p=st.passages[id]; if(!p) return;
+  if (!confirm(`Delete "${p.title}"? This can't be undone.`)) return;
+  await releaseLock(id);
+  const upd={[`stories/${st.storyId}/passages/${id}`]:null}; imgIds(p.text).forEach(i=>{ if(st.images[i]) upd[`stories/${st.storyId}/images/${i}`]=null; });
+  try { await store.update(upd); st.editing=null; $("editor").classList.add("hidden"); toast("Passage deleted"); }
+  catch(e){ toast("Could not delete."); }
+}
+
+/* ============================ player ============================ */
+function openPlayer(fromId){
+  const startId = fromId || st.meta.start || Object.keys(st.passages)[0];
+  if (!startId){ toast("The story has no passages yet."); return; }
+  st.play={hist:[startId]}; showPlay();
+  $("player").classList.remove("hidden");
+}
+function showPlay(){
+  const id=st.play.hist[st.play.hist.length-1]; const p=st.passages[id]; const tm=titleMap();
+  $("pTitle").textContent = p ? p.title : "?";
+  const box=$("pText"); box.innerHTML="";
+  const text = p ? (p.text||"(This passage is still empty.)") : "(missing)";
+  for (const t of tokenize(text)){
+    if (t.type==="text") box.appendChild(document.createTextNode(t.v));
+    else if (t.type==="img"){ if(st.images[t.id]){ const im=document.createElement("img"); im.src=st.images[t.id].data; im.alt=""; box.appendChild(im); } }
+    else { const b=document.createElement("button"); b.className="plink"; b.textContent=t.label;
+      if (tm[t.target]) b.onclick=()=>{ st.play.hist.push(tm[t.target]); showPlay(); };
+      else { b.classList.add("broken"); b.title="This passage doesn't exist yet"; }
+      box.appendChild(b); }
+  }
+  if (!linksOf(text).length) { const e=document.createElement("div"); e.style.cssText="margin-top:18px;font-weight:600;color:#6b7280"; e.textContent="— THE END —"; box.appendChild(e); }
+  $("pBack").disabled = st.play.hist.length<2;
+}
+
+/* ============================ teacher panel ============================ */
+function openTeacherPanel(){ if(st.editing) closeEditor(); $("tpanel").classList.remove("hidden"); refreshCodes(); }
+function codesForStory(){ return Object.entries(st.codes||{}).filter(([,c])=>c.story===st.storyId); }
+const WORDS=["FOX","OWL","BEAR","WOLF","LYNX","HAWK","DEER","SEAL","CROW","MOLE","FROG","CRAB","DOVE","GOAT","LION","PUMA","YAK","EEL","BAT","ELK"];
+function genCode(){ for(let i=0;i<50;i++){ const c=WORDS[Math.floor(Math.random()*WORDS.length)]+(2+Math.floor(Math.random()*8)); if(!st.codes[c]) return c; } return "G"+Math.random().toString(36).slice(2,6).toUpperCase(); }
+
+function renderTeacherPanel(){
+  if (st.mode!=="teacher") return;
+  const has = !!st.storyId && !!st.stories[st.storyId];
+  $("tStoryArea").classList.toggle("hidden", !has);
+  if (!has) return;
+  if (document.activeElement!==$("tTitle")) $("tTitle").value = st.meta.title||"";
+  $("tOpen").checked = st.meta.open===true;
+  const opts = Object.entries(st.passages).sort((a,b)=>a[1].title.localeCompare(b[1].title));
+  $("tStart").innerHTML = opts.map(([id,p])=>`<option value="${esc(id)}" ${st.meta.start===id?"selected":""}>${esc(p.title)}</option>`).join("");
+  const codes = codesForStory();
+  $("tGroups").innerHTML = Object.entries(st.groups).map(([g,v])=>{
+    const c = codes.filter(([,x])=>x.group===g).map(([k])=>k);
+    const n = Object.values(st.passages).filter(p=>p.group===g).length;
+    return `<div class="grp"><span class="sw" style="width:14px;height:14px;border-radius:4px;background:${esc(v.color)}"></span><b class="grow">${esc(v.name)}</b><span class="small">${n} passages</span>`
+      + (c.length?c.map(k=>`<span class="code">${esc(k)}</span>`).join(" "):`<span class="small">no code</span>`)
+      + `<button data-newcode="${esc(g)}" title="Make a new code (old one stops working)">↻</button><button class="danger" data-delgroup="${esc(g)}" title="Remove group">✕</button></div>`;
+  }).join("") || `<div class="small">No groups yet.</div>`;
+  $("tGroups").querySelectorAll("[data-newcode]").forEach(b=>b.onclick=()=>newCode(b.dataset.newcode));
+  $("tGroups").querySelectorAll("[data-delgroup]").forEach(b=>b.onclick=()=>delGroup(b.dataset.delgroup));
+  renderChecks();
+}
+
+function storyChecks(){
+  const tm=titleMap(); const issues={broken:[],unreachable:[],empty:[],endings:[]};
+  for (const [id,p] of Object.entries(st.passages)){
+    const ls=linksOf(p.text);
+    ls.forEach(l=>{ if(!tm[l.target]) issues.broken.push({id,t:l.target}); });
+    if (!(p.text||"").trim()) issues.empty.push(id);
+    else if (!ls.length) issues.endings.push(id);
+  }
+  const start=st.meta.start; const seen=new Set();
+  if (start && st.passages[start]){ const q=[start]; while(q.length){ const c=q.shift(); if(seen.has(c)) continue; seen.add(c); linksOf(st.passages[c]?.text).forEach(l=>{ const t=tm[l.target]; if(t&&!seen.has(t)) q.push(t); }); } }
+  for (const id of Object.keys(st.passages)) if(!seen.has(id)) issues.unreachable.push(id);
+  return issues;
+}
+function renderChecks(){
+  const is=storyChecks(); const name=id=>esc(st.passages[id]?.title||"?");
+  const a = id => `<a data-go="${esc(id)}">${name(id)}</a>`;
+  let h = `<div class="issue">📄 ${Object.keys(st.passages).length} passages · ${is.endings.length} endings</div>`;
+  if (is.broken.length) h += `<div class="issue" style="color:var(--danger)">⚠ Broken links: ${is.broken.map(b=>`${a(b.id)} → “${esc(b.t)}”`).join(", ")}</div>`;
+  if (is.unreachable.length) h += `<div class="issue">⚠ Can't be reached from the start: ${is.unreachable.map(a).join(", ")}</div>`;
+  if (is.empty.length) h += `<div class="issue">✎ Still empty: ${is.empty.map(a).join(", ")}</div>`;
+  if (!is.broken.length && !is.unreachable.length && !is.empty.length) h += `<div class="issue" style="color:var(--ok)">✓ No problems found</div>`;
+  $("tChecks").innerHTML=h;
+  $("tChecks").querySelectorAll("[data-go]").forEach(x=>x.onclick=()=>{ centerOn(x.dataset.go); openEditor(x.dataset.go); });
+}
+function centerOn(id){ const p=st.passages[id]; if(!p) return; const r=$("map").getBoundingClientRect(); st.view.x=r.width/2-((p.x||0)+85)*st.view.z; st.view.y=r.height/2-((p.y||0)+48)*st.view.z; applyView(); }
+
+async function createStory(){
+  const title=$("newStoryTitle").value.trim(); if(!title){ toast("Give the story a title."); return; }
+  const id="s"+Date.now().toString(36);
+  const startId=pid();
+  try {
+    await store.set(`stories/${id}`, {
+      meta:{title, open:false, start:startId, ifid:uidGen().toUpperCase(), created:Date.now()},
+      groups:{},
+      passages:{[startId]:{title:"Start", text:"Write the opening of the story here.\n\n[[First choice->Choice A]]\n[[Second choice->Choice B]]", group:TEACHER_GROUP, x:80, y:200, by:"Teacher", at:Date.now()}}
+    });
+    $("newStoryTitle").value=""; selectTeacherStory(id); toast("Story created – add groups next.");
+  } catch(e){ console.error(e); toast("Could not create the story."); }
+}
+async function addGroup(){
+  const name=$("newGroupName").value.trim() || `Group ${Object.keys(st.groups).length+1}`;
+  const g="g"+Date.now().toString(36);
+  const color=COLORS[Object.keys(st.groups).length % COLORS.length];
+  const code=genCode();
+  try { await store.update({[`stories/${st.storyId}/groups/${g}`]:{name,color}, [`codes/${code}`]:{story:st.storyId, group:g}}); $("newGroupName").value=""; await refreshCodes(); }
+  catch(e){ console.error(e); toast("Could not add the group."); }
+}
+async function newCode(g){
+  if (!confirm("Make a new code for this group? The old code will stop working.")) return;
+  const upd={}; codesForStory().filter(([,c])=>c.group===g).forEach(([k])=>upd[`codes/${k}`]=null);
+  upd[`codes/${genCode()}`]={story:st.storyId, group:g};
+  try { await store.update(upd); await refreshCodes(); } catch(e){ toast("Could not change the code."); }
+}
+async function delGroup(g){
+  const n=Object.values(st.passages).filter(p=>p.group===g).length;
+  if (!confirm(`Remove ${groupName(g)}? Its code stops working. ${n} passage(s) will move to the teacher.`)) return;
+  const upd={[`stories/${st.storyId}/groups/${g}`]:null};
+  codesForStory().filter(([,c])=>c.group===g).forEach(([k])=>upd[`codes/${k}`]=null);
+  Object.entries(st.passages).forEach(([id,p])=>{ if(p.group===g) upd[`stories/${st.storyId}/passages/${id}/group`]=TEACHER_GROUP; });
+  try { await store.update(upd); await refreshCodes(); } catch(e){ toast("Could not remove the group."); }
+}
+async function deleteStory(){
+  if (!confirm(`Delete the whole story "${st.meta.title}"? Download a backup first! This can't be undone.`)) return;
+  const upd={[`stories/${st.storyId}`]:null};
+  codesForStory().forEach(([k])=>upd[`codes/${k}`]=null);
+  try { const id=st.storyId; st.storyId=null; if(st.storySub) st.storySub(); await store.update(upd); lsDel("sw-teacher-story"); clearStory(); refreshCodes(); toast("Story deleted"); }
+  catch(e){ toast("Could not delete."); }
+}
+function printCodes(){
+  const codes=codesForStory();
+  $("printSheet").innerHTML = `<h2 style="font-family:system-ui">${esc(st.meta.title)}</h2>` + codes.map(([k,c])=>`<div class="pcard"><div>${esc(groupName(c.group))}</div><div class="pc">${esc(k)}</div><div style="margin-top:8px">${esc(location.origin+location.pathname)}</div></div>`).join("");
+  window.print();
+}
+
+/* ============================ export ============================ */
+function download(name, content, type){
+  const blob=new Blob([content],{type}); const a=document.createElement("a");
+  a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click();
+  setTimeout(()=>{URL.revokeObjectURL(a.href); a.remove();},1000);
+}
+const fileBase = () => (st.meta.title||"story").replace(/[^\w\-äöüÄÖÜß ]+/g,"").trim().replace(/\s+/g,"_") || "story";
+function tweeName(n){ return String(n).replace(/\\/g,"\\\\").replace(/([\[\]{}])/g,"\\$1"); }
+function exportTwee(){
+  const ps=Object.entries(st.passages);
+  const start=st.passages[st.meta.start]?.title || ps[0]?.[1].title || "Start";
+  const data={ifid: st.meta.ifid || uidGen().toUpperCase(), format:"Harlowe", "format-version":"3.3.9", start, zoom:1};
+  let out=`:: StoryTitle\n${st.meta.title||"Untitled"}\n\n:: StoryData\n${JSON.stringify(data,null,2)}\n\n`;
+  for (const [,p] of ps){
+    const tags = p.group===TEACHER_GROUP ? "teacher" : groupName(p.group).replace(/\s+/g,"-");
+    const body=(p.text||"").replace(IMG_RE,(m,i)=>st.images[i]?`<img src="${st.images[i].data}" alt="" style="max-width:100%">`:"").replace(/^::/gm,"\\::");
+    out += `:: ${tweeName(p.title)} [${tweeName(tags)}] {"position":"${Math.round(p.x||0)},${Math.round(p.y||0)}","size":"100,100"}\n${body}\n\n`;
+  }
+  download(fileBase()+".twee", out, "text/plain;charset=utf-8");
+}
+function exportJson(){
+  download(fileBase()+"_backup.json", JSON.stringify({storyweaver:1, story:{meta:st.meta, groups:st.groups, passages:st.passages, images:st.images}}, null, 2), "application/json");
+}
+async function importJson(file){
+  try {
+    const d=JSON.parse(await file.text()); if(!d.story||!d.story.passages) throw 0;
+    if (!confirm(`Restore "${d.story.meta?.title}" as a NEW story? (Group codes are not restored – add groups again.)`)) return;
+    const id="s"+Date.now().toString(36);
+    const meta={...d.story.meta, created:Date.now(), open:false, title:(d.story.meta?.title||"Story")+" (restored)"};
+    const passages={}; for(const [k,p] of Object.entries(d.story.passages)) passages[k]={...p, group: d.story.groups?.[p.group] ? p.group : TEACHER_GROUP};
+    const images={}; for(const [k,im] of Object.entries(d.story.images||{})) images[k]={...im, group: d.story.groups?.[im.group] ? im.group : TEACHER_GROUP};
+    await store.set(`stories/${id}`, {meta, groups:d.story.groups||{}, passages, images});
+    selectTeacherStory(id); toast("Backup restored.");
+  } catch(e){ toast("That isn't a StoryWeaver backup file."); }
+}
+function exportHtml(){
+  const data={title:st.meta.title, start:st.meta.start, passages:Object.fromEntries(Object.entries(st.passages).map(([id,p])=>[id,{title:p.title,text:p.text||""}])), images:Object.fromEntries(Object.entries(st.images).map(([k,v])=>[k,v.data]))};
+  const json=JSON.stringify(data).replace(/</g,"\\u003c");
+  const html=`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(st.meta.title)}</title>
+<style>body{margin:0;background:#f4f1ea;font-family:Georgia,serif;color:#1f2328}main{max-width:680px;margin:6vh auto;background:#fffdf8;padding:32px 34px;border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.08)}
+h1{font-size:15px;font-family:system-ui,sans-serif;color:#6b7280;margin:0 0 18px;font-weight:600}h2{margin:0 0 14px}#t{font-size:19px;line-height:1.65;white-space:pre-wrap}#t img{max-width:100%;border-radius:10px;display:block;margin:8px 0}
+.l{background:none;border:0;padding:0;font:inherit;color:#2f5d8a;text-decoration:underline;cursor:pointer}.l.b{color:#b42318;text-decoration:line-through;cursor:default}
+nav{margin-top:24px;border-top:1px solid #ddd;padding-top:12px;font-family:system-ui,sans-serif}nav button{font:inherit;border:1px solid #ccc;background:#fff;border-radius:8px;padding:6px 12px;cursor:pointer;margin-right:6px}</style></head>
+<body><main><h1 id="st"></h1><h2 id="h"></h2><div id="t"></div><nav><button id="bk">← Back</button><button id="rs">↺ Restart</button></nav></main>
+<script>const S=${json};const RE=/\\[\\[(.+?)\\]\\]|\\{\\{img:([\\w-]+)\\}\\}/g;
+function pl(i){let k=i.lastIndexOf("->");if(k>=0)return{l:i.slice(0,k),t:i.slice(k+2).trim()};k=i.indexOf("<-");if(k>=0)return{l:i.slice(k+2),t:i.slice(0,k).trim()};k=i.lastIndexOf("|");if(k>=0)return{l:i.slice(0,k),t:i.slice(k+1).trim()};return{l:i,t:i.trim()}}
+const TM={};for(const[id,p]of Object.entries(S.passages))TM[p.title]=id;let H=[S.start||Object.keys(S.passages)[0]];
+function show(){const p=S.passages[H[H.length-1]];document.getElementById("h").textContent=p.title;const b=document.getElementById("t");b.innerHTML="";const tx=p.text||"";let last=0,m,n=0;RE.lastIndex=0;
+while((m=RE.exec(tx))){b.appendChild(document.createTextNode(tx.slice(last,m.index)));last=m.index+m[0].length;if(m[2]!==undefined){if(S.images[m[2]]){const im=document.createElement("img");im.src=S.images[m[2]];b.appendChild(im)}continue}n++;const L=pl(m[1]);const e=document.createElement("button");e.className="l";e.textContent=L.l;if(TM[L.t])e.onclick=()=>{H.push(TM[L.t]);show();scrollTo(0,0)};else e.classList.add("b");b.appendChild(e)}
+b.appendChild(document.createTextNode(tx.slice(last)));if(!n){const e=document.createElement("p");e.style.cssText="font-family:system-ui;color:#6b7280;font-weight:600";e.textContent="— THE END —";b.appendChild(e)}document.getElementById("bk").disabled=H.length<2}
+document.getElementById("st").textContent=S.title||"";document.getElementById("bk").onclick=()=>{if(H.length>1){H.pop();show()}};document.getElementById("rs").onclick=()=>{H=[H[0]];show()};show();
+<\/script></body></html>`;
+  download(fileBase()+".html", html, "text/html;charset=utf-8");
+}
+
+/* ============================ wiring ============================ */
+function wireUI(){
+  wireMap();
+  $("joinBtn").onclick=()=>joinAsStudent($("codeInput").value,$("nameInput").value);
+  $("nameInput").addEventListener("keydown",e=>{ if(e.key==="Enter") $("joinBtn").click(); });
+  $("codeInput").addEventListener("keydown",e=>{ if(e.key==="Enter") $("nameInput").focus(); });
+  $("toTeacher").onclick=e=>{ e.preventDefault(); setHash("teacher"); showTeacherLogin(true); };
+  $("toStudent").onclick=e=>{ e.preventDefault(); setHash(""); showTeacherLogin(false); };
+  $("tLoginBtn").onclick=async()=>{
+    $("tErr").textContent="";
+    try { await store.teacherLogin($("tEmail").value.trim(), $("tPass").value); enterTeacher(); }
+    catch(e){ $("tErr").textContent = e.message && e.message.includes("demo") ? e.message : "Sign-in failed. Check e-mail and password."; }
+  };
+  $("tPass").addEventListener("keydown",e=>{ if(e.key==="Enter") $("tLoginBtn").click(); });
+  $("leaveBtn").onclick=async()=>{
+    if (st.editing) await closeEditor();
+    if (st.mode==="teacher"){ await store.logout(); setHash(""); try{ location.reload(); }catch(e){} return; }
+    lsDel("sw-student"); location.reload();
+  };
+  $("onlyMine").onchange=e=>{ st.onlyMine=e.target.checked; render(); };
+  $("newPassageBtn").onclick=()=>newPassage();
+  $("playBtn").onclick=()=>openPlayer();
+  $("projBtn").onclick=()=>{ document.body.classList.toggle("projector"); if(document.body.classList.contains("projector")){ $("tpanel").classList.add("hidden"); closeEditor(); setTimeout(fitView,50);} };
+  $("teacherPanelBtn").onclick=()=>{ if($("tpanel").classList.contains("hidden")) openTeacherPanel(); else $("tpanel").classList.add("hidden"); };
+  $("tpClose").onclick=()=>$("tpanel").classList.add("hidden");
+  $("storyPicker").onchange=e=>selectTeacherStory(e.target.value);
+  // editor
+  $("edClose").onclick=()=>closeEditor();
+  $("edText").addEventListener("input",()=>{ saveText(st.editing,$("edText").value); $("saveState").textContent="…"; refreshEditor(); });
+  $("edTitle").addEventListener("keydown",e=>{ if(e.key==="Enter"){ e.preventDefault(); commitTitle().then(ok=>{ if(ok) $("edTitleErr").textContent=""; }); } });
+  $("edTitle").addEventListener("blur",()=>commitTitle());
+  $("edGroup").onchange=async e=>{ try{ await store.set(`stories/${st.storyId}/passages/${st.editing}/group`, e.target.value); }catch(err){ toast("Could not change owner."); } };
+  $("addChoiceBtn").onclick=addChoice;
+  $("addImgBtn").onclick=()=>$("imgFile").click();
+  $("imgFile").onchange=e=>{ const f=e.target.files[0]; e.target.value=""; if(f) addImage(f); };
+  $("edText").addEventListener("paste",e=>{ const it=[...(e.clipboardData?.items||[])].find(i=>i.type.startsWith("image/")); if(it){ e.preventDefault(); addImage(it.getAsFile()); } });
+  $("edDelete").onclick=deletePassage;
+  $("edPlay").onclick=async()=>{ const id=st.editing; await closeEditor(); openPlayer(id); };
+  document.addEventListener("keydown",e=>{ if(e.key==="Escape"){ if(!$("player").classList.contains("hidden")) $("player").classList.add("hidden"); else if(st.editing) closeEditor(); else if(document.body.classList.contains("projector")) document.body.classList.remove("projector"); } });
+  // player
+  $("pClose").onclick=()=>$("player").classList.add("hidden");
+  $("pBack").onclick=()=>{ if(st.play.hist.length>1){ st.play.hist.pop(); showPlay(); } };
+  $("pRestart").onclick=()=>{ st.play.hist=[st.play.hist[0]]; showPlay(); };
+  // teacher
+  $("newStoryBtn").onclick=createStory;
+  $("tTitleSave").onclick=async()=>{ const t=$("tTitle").value.trim(); if(t) try{ await store.set(`stories/${st.storyId}/meta/title`, t); toast("Saved"); }catch(e){ toast("Could not save."); } };
+  $("tStart").onchange=async e=>{ try{ await store.set(`stories/${st.storyId}/meta/start`, e.target.value); }catch(err){ toast("Could not save."); } };
+  $("tOpen").onchange=async e=>{ try{ await store.set(`stories/${st.storyId}/meta/open`, e.target.checked); toast(e.target.checked?"Students can write now":"Writing paused"); }catch(err){ toast("Could not save."); } };
+  $("newGroupBtn").onclick=addGroup;
+  $("newGroupName").addEventListener("keydown",e=>{ if(e.key==="Enter") addGroup(); });
+  $("printCodesBtn").onclick=printCodes;
+  $("expTwee").onclick=exportTwee; $("expHtml").onclick=exportHtml; $("expJson").onclick=exportJson;
+  $("impJsonBtn").onclick=()=>$("impJson").click();
+  $("impJson").onchange=e=>{ if(e.target.files[0]) importJson(e.target.files[0]); e.target.value=""; };
+  $("delStoryBtn").onclick=deleteStory;
+  $("tSignOut").onclick=()=>$("leaveBtn").click();
+  window.addEventListener("pagehide",()=>{ if(st.editing && st.editingEditable){ const t=$("edText").value; if(st.passages[st.editing] && t!==st.passages[st.editing].text) saveText.flush(st.editing,t); } });
+  // refresh lock display every 10s (stale locks expire)
+  setInterval(()=>{ if(st.storyId) renderCards(); },10000);
+}
+</script>
+</body>
+</html>
