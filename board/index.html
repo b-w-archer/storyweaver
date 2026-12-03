@@ -1,0 +1,906 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>StickyBoard – think together</title>
+<style>
+:root{
+  --bg:#f4f1ea; --panel:#ffffff; --ink:#1f2328; --muted:#6b7280; --line:#d9d4c7;
+  --accent:#2f5d8a; --accent-ink:#fff; --danger:#b42318; --ok:#1f7a4d;
+  --note-w:190px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Ubuntu,sans-serif;color:var(--ink);background:var(--bg)}
+button{font:inherit;cursor:pointer;white-space:nowrap;border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;color:var(--ink)}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+button.danger{color:var(--danger);border-color:#f0c4bf}
+button:disabled{opacity:.5;cursor:default}
+input,textarea,select{font:inherit;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:#fff;color:var(--ink);width:100%}
+label{font-size:13px;color:var(--muted);display:block;margin:10px 0 4px}
+.hidden{display:none!important}
+.small{font-size:13px;color:var(--muted)}
+.row{display:flex;gap:8px;align-items:center}
+.row > *{flex:0 0 auto}
+.grow{flex:1 1 auto!important}
+
+/* Join */
+#join{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:var(--bg);z-index:50}
+.join-box{background:#fff;border:1px solid var(--line);border-radius:16px;padding:28px;width:min(380px,92vw);box-shadow:0 10px 30px rgba(0,0,0,.06)}
+.join-box h1{margin:0 0 4px;font-size:26px}
+.join-box .err{color:var(--danger);font-size:14px;min-height:20px;margin-top:8px}
+#codeInput{text-transform:uppercase;letter-spacing:.15em;font-size:22px;text-align:center}
+
+/* Top bar */
+#top{position:fixed;top:0;left:0;right:0;height:52px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;padding:0 12px;z-index:20}
+#top .title{font-weight:650;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:34vw}
+#top .who{font-size:13px;color:var(--muted);white-space:nowrap}
+#status{font-size:12px;color:var(--muted)}
+#closedBanner{position:fixed;top:52px;left:0;right:0;background:#fff4d6;border-bottom:1px solid #f1dc9c;text-align:center;padding:6px;font-size:14px;z-index:19}
+#connectBanner{position:fixed;top:60px;left:50%;transform:translateX(-50%);background:#1f2328;color:#fff;border-radius:999px;padding:7px 14px;font-size:14px;z-index:30;display:flex;gap:10px;align-items:center}
+#connectBanner button{padding:3px 10px;font-size:13px}
+
+/* Canvas */
+#map{position:fixed;top:52px;left:0;right:0;bottom:0;overflow:hidden;cursor:grab;touch-action:none;
+  background-image:radial-gradient(#d6d0c2 1px,transparent 1px);background-size:24px 24px}
+#map.panning{cursor:grabbing}
+#map.connecting{cursor:crosshair}
+#world{position:absolute;left:0;top:0;transform-origin:0 0}
+#lines{position:absolute;left:0;top:0;overflow:visible;pointer-events:none;z-index:2}
+#zones{position:absolute;left:0;top:0;z-index:1}
+#notes{position:absolute;left:0;top:0;z-index:3}
+
+.zone{position:absolute;border:2px dashed;border-radius:14px}
+.zone .zh{position:absolute;left:0;right:0;top:0;height:38px;display:flex;align-items:center;gap:6px;padding:0 10px;font-weight:700;font-size:17px;border-radius:12px 12px 0 0}
+.zone .zh .zl{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.zone .zh button{padding:1px 8px;font-size:13px;background:#fffc}
+.zone.edit .zh{cursor:move}
+.zone .zr{position:absolute;right:-2px;bottom:-2px;width:22px;height:22px;cursor:nwse-resize;border-right:4px solid;border-bottom:4px solid;border-radius:0 0 12px 0;opacity:.6}
+
+.note{position:absolute;width:var(--note-w);min-height:110px;border-radius:4px;padding:10px 11px 26px;box-shadow:0 1px 2px rgba(0,0,0,.12),0 4px 10px rgba(0,0,0,.07);user-select:none;cursor:pointer;touch-action:none}
+.note.mine{cursor:grab}
+.note.mine:active{cursor:grabbing}
+.note.mine::after{content:"";position:absolute;left:0;top:0;right:0;height:5px;background:rgba(0,0,0,.18);border-radius:4px 4px 0 0}
+.note.selected{outline:3px solid var(--accent);outline-offset:2px}
+.note.connect-from{outline:3px dashed #c2410c;outline-offset:2px}
+.note .nx{font-size:15px;line-height:1.35;white-space:pre-wrap;word-wrap:break-word;overflow-wrap:anywhere}
+.note .nx.empty{color:#0006;font-style:italic}
+.note .nf{position:absolute;left:11px;right:11px;bottom:6px;font-size:11px;color:#0009;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.note textarea{display:block;width:100%;border:0;background:transparent;padding:0;font-size:15px;line-height:1.35;resize:none;min-height:70px;overflow:hidden;outline:none;user-select:text;cursor:text}
+.note.dragging{box-shadow:0 8px 24px rgba(0,0,0,.2);z-index:10}
+
+#tool{position:fixed;z-index:22;background:#fff;border:1px solid var(--line);border-radius:12px;padding:5px;display:flex;gap:4px;align-items:center;box-shadow:0 6px 18px rgba(0,0,0,.12)}
+#tool button{padding:5px 9px;font-size:14px;border-color:transparent}
+#tool button:hover{border-color:var(--line)}
+#tool .dot{width:22px;height:22px;border-radius:50%;padding:0;border:2px solid #0002!important}
+#tool .dot.on{border:2px solid var(--ink)!important}
+#tool .sep{width:1px;height:22px;background:var(--line);margin:0 2px}
+
+#zoom{position:fixed;right:14px;bottom:14px;display:flex;flex-direction:column;gap:6px;z-index:15}
+#zoom button{width:40px;height:40px;padding:0;font-size:18px;background:#fff}
+#hintBox{position:fixed;left:14px;bottom:14px;background:#fffd;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:13px;z-index:15;max-width:60vw;color:var(--muted)}
+
+/* Columns view */
+#cols{position:fixed;top:52px;left:0;right:0;bottom:0;background:var(--bg);z-index:18;overflow:auto;padding:14px;display:flex;gap:14px;align-items:flex-start}
+.col{flex:0 0 260px;background:#fffa;border:1px solid var(--line);border-radius:12px;padding:10px}
+.col h3{margin:2px 4px 10px;font-size:16px;display:flex;gap:8px;align-items:center}
+.col h3 .n{font-weight:400;color:var(--muted);font-size:13px}
+.ccard{border-radius:6px;padding:9px 10px;margin-bottom:8px;box-shadow:0 1px 3px rgba(0,0,0,.12);cursor:pointer;white-space:pre-wrap;font-size:14px;line-height:1.35;overflow-wrap:anywhere}
+.ccard .nf{font-size:11px;color:#0009;margin-top:5px}
+
+/* Side panel */
+.side{position:fixed;top:52px;right:0;bottom:0;width:min(420px,100vw);background:var(--panel);border-left:1px solid var(--line);z-index:25;display:flex;flex-direction:column;box-shadow:-8px 0 24px rgba(0,0,0,.05)}
+.side header{padding:12px 14px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px}
+.side header h2{margin:0;font-size:16px;flex:1}
+.side .body{padding:12px 14px;overflow-y:auto;flex:1}
+.side footer{padding:10px 14px;border-top:1px solid var(--line);display:flex;gap:8px}
+.tsec{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:12px}
+.tsec h3{margin:0 0 8px;font-size:14px}
+.toggle{display:flex;align-items:center;gap:8px;margin-top:6px}
+.toggle input{width:auto}
+.toggle label{margin:0;color:var(--ink);font-size:14px}
+.code{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:700;letter-spacing:.08em;background:#f1f1f1;border-radius:6px;padding:2px 7px;font-size:18px}
+.zrow{display:flex;align-items:center;gap:8px;padding:4px 0;border-bottom:1px dashed #eee;font-size:14px}
+.zrow:last-child{border-bottom:0}
+.sw{width:14px;height:14px;border-radius:4px;display:inline-block;flex:0 0 auto}
+
+/* Projector */
+body.projector #top .hide-proj, body.projector .side, body.projector #hintBox, body.projector #tool{display:none!important}
+body.projector .note .nx{font-size:17px}
+
+/* Print code card */
+#printSheet{display:none}
+@media print{
+  body > *:not(#printSheet){display:none!important}
+  #printSheet{display:block;font-family:system-ui,sans-serif;text-align:center}
+  .pcard{display:inline-block;width:45%;margin:2%;border:2px dashed #999;border-radius:12px;padding:18px;page-break-inside:avoid}
+  .pcard .pc{font-size:40px;font-weight:800;letter-spacing:.15em;font-family:monospace}
+}
+@media (max-width:760px){
+  #top{gap:6px;padding:0 8px}
+  #top .title{font-size:15px;max-width:36vw}
+  #top .who,#status,#hintBox{display:none!important}
+  .lbl{display:none}
+  #top button{padding:7px 11px;font-size:16px}
+  #boardPicker{max-width:110px;padding:6px}
+  .side{top:0;width:100vw;z-index:40;border-left:0}
+  input,textarea,select{font-size:16px}
+  .note textarea{font-size:16px}
+  #zoom{right:10px;bottom:calc(10px + env(safe-area-inset-bottom))}
+  #zoom button{width:44px;height:44px}
+}
+#toast{position:fixed;left:50%;top:64px;transform:translateX(-50%);background:#1f2328;color:#fff;padding:8px 14px;border-radius:8px;font-size:14px;z-index:80;opacity:0;transition:opacity .2s;pointer-events:none}
+#toast.show{opacity:1}
+</style>
+</head>
+<body>
+
+<!-- ======================= JOIN ======================= -->
+<div id="join">
+  <div class="join-box">
+    <h1>StickyBoard</h1>
+    <div class="small" id="joinSub">Write, place and sort sticky notes together.</div>
+    <div id="studentJoin">
+      <label for="codeInput">Board code</label>
+      <input id="codeInput" maxlength="12" autocomplete="off" placeholder="OWL4">
+      <label for="nameInput">Your first name</label>
+      <input id="nameInput" maxlength="24" autocomplete="off" placeholder="e.g. Mia">
+      <div style="margin-top:14px"><button class="primary" id="joinBtn" style="width:100%">Join the board</button></div>
+      <div class="err" id="joinErr"></div>
+      <div class="small" style="margin-top:6px">Teacher? <a href="#teacher" id="toTeacher">Sign in here</a></div>
+    </div>
+    <div id="teacherJoin" class="hidden">
+      <label for="tEmail">Teacher e-mail</label>
+      <input id="tEmail" type="email" autocomplete="username">
+      <label for="tPass">Password</label>
+      <input id="tPass" type="password" autocomplete="current-password">
+      <div style="margin-top:14px"><button class="primary" id="tLoginBtn" style="width:100%">Sign in</button></div>
+      <div class="err" id="tErr"></div>
+      <div class="small" style="margin-top:6px"><a href="#" id="toStudent">Back to student join</a></div>
+    </div>
+    <div class="small" id="demoNote" style="margin-top:12px"></div>
+  </div>
+</div>
+
+<!-- ======================= TOP BAR ======================= -->
+<div id="top" class="hidden">
+  <div class="title" id="boardTitle">Board</div>
+  <span class="who" id="whoAmI"></span>
+  <select id="boardPicker" class="hidden hide-proj" style="width:auto;max-width:220px"></select>
+  <div class="grow"></div>
+  <span id="status"></span>
+  <button id="newNoteBtn" class="primary hide-proj" title="New sticky">+<span class="lbl"> Sticky</span></button>
+  <button id="colsBtn" title="Show as columns">▥<span class="lbl"> Columns</span></button>
+  <button id="teacherPanelBtn" class="hidden hide-proj" title="Teacher panel">⚙<span class="lbl"> Teacher panel</span></button>
+  <button id="projBtn" class="hidden" title="Projector mode">⛶</button>
+  <button id="leaveBtn" class="hide-proj" title="Leave">↩<span class="lbl" id="leaveLbl"> Leave</span></button>
+</div>
+<div id="closedBanner" class="hidden">The board is paused by your teacher. You can still look at everything.</div>
+<div id="connectBanner" class="hidden">Click the sticky you want to connect to <button id="connectCancel">Cancel</button></div>
+
+<!-- ======================= CANVAS ======================= -->
+<div id="map" class="hidden">
+  <div id="world">
+    <div id="zones"></div>
+    <svg id="lines" width="1" height="1"><g id="lineG"></g></svg>
+    <div id="notes"></div>
+  </div>
+</div>
+<div id="tool" class="hidden"></div>
+<div id="zoom" class="hidden">
+  <button id="zIn" title="Zoom in">+</button>
+  <button id="zOut" title="Zoom out">−</button>
+  <button id="zFit" title="Show the whole board">⤢</button>
+</div>
+<div id="hintBox" class="hidden">Double-click empty space to add a sticky · drag your own stickies to sort them</div>
+
+<!-- ======================= COLUMNS VIEW ======================= -->
+<div id="cols" class="hidden"></div>
+
+<!-- ======================= TEACHER PANEL ======================= -->
+<div id="tpanel" class="side hidden">
+  <header><h2>Teacher panel</h2><button id="tpClose">Close</button></header>
+  <div class="body">
+    <div class="tsec">
+      <h3>Boards</h3>
+      <div class="row"><input id="newBoardTitle" class="grow" placeholder="New board title"><button id="newBoardBtn" class="primary">Create</button></div>
+    </div>
+    <div id="tBoardArea" class="hidden">
+      <div class="tsec">
+        <h3>This board</h3>
+        <label for="tTitle">Title</label>
+        <div class="row"><input id="tTitle" class="grow"><button id="tTitleSave">Save</button></div>
+        <label>Join code</label>
+        <div class="row"><span class="code" id="tCode">–</span><div class="grow"></div><button id="tNewCode" title="Make a new code (old one stops working)">↻ New code</button><button id="tPrint">🖨 Print</button></div>
+        <div class="toggle" style="margin-top:12px"><input type="checkbox" id="tOpen"><label for="tOpen">Students can add and change stickies</label></div>
+        <div class="toggle"><input type="checkbox" id="tNames"><label for="tNames">Students see who wrote each sticky</label></div>
+        <div class="toggle"><input type="checkbox" id="tLinks"><label for="tLinks">Students can connect stickies with lines</label></div>
+      </div>
+      <div class="tsec">
+        <h3>Areas (for sorting)</h3>
+        <div class="small" style="margin-bottom:6px">Areas are labelled boxes on the board, e.g. <i>Pros</i> / <i>Cons</i>. They also become the columns in the Columns view. Only you can move or resize them.</div>
+        <div id="tZones"></div>
+        <div class="row" style="margin-top:8px"><input id="newZoneName" class="grow" placeholder="Area name, e.g. Pros"><button id="newZoneBtn">Add area</button></div>
+      </div>
+      <div class="tsec">
+        <h3>Export</h3>
+        <div class="row" style="flex-wrap:wrap">
+          <button id="expCsv">Stickies as table (.csv)</button>
+          <button id="expJson">Backup (.json)</button>
+        </div>
+        <div class="row" style="margin-top:10px"><button id="impJsonBtn">Restore backup…</button><input type="file" id="impJson" accept=".json" class="hidden"></div>
+      </div>
+      <div class="tsec">
+        <h3>Danger zone</h3>
+        <div class="row" style="flex-wrap:wrap"><button id="clearNotesBtn" class="danger">Remove all stickies</button><button id="delBoardBtn" class="danger">Delete this board</button></div>
+      </div>
+    </div>
+  </div>
+  <footer><button id="tSignOut">Sign out</button></footer>
+</div>
+
+<div id="printSheet"></div>
+<div id="toast"></div>
+
+<script type="module">
+/* Same Firebase project as StoryWeaver. Add ?demo to the address to try it
+   without Firebase (data stays in this browser; open two tabs to see live sync). */
+const FIREBASE_CONFIG = new URLSearchParams(location.search).has("demo") ? null : {
+  apiKey: "AIzaSyA0xk9iG50EwCLT7a5WfN4RHPdme4G0_SE",
+  authDomain: "storyweaver-burgbreite.firebaseapp.com",
+  databaseURL: "https://storyweaver-burgbreite-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "storyweaver-burgbreite",
+  storageBucket: "storyweaver-burgbreite.firebasestorage.app",
+  messagingSenderId: "1045201186671",
+  appId: "1:1045201186671:web:2e70053d2ae5cc628c829a"
+};
+const FB_VER = "10.12.2";
+const NOTE_COLORS = ["#fff3a3","#ffd1e1","#cfe8ff","#d4f5c9","#ffdcb0","#e6d8ff","#ffffff"];
+const ZONE_COLORS = ["#2f5d8a","#c2410c","#15803d","#7e22ce","#be185d","#0e7490","#a16207"];
+const MAX_TEXT = 500;
+
+/* ============================ helpers ============================ */
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const nid = () => "n" + Date.now().toString(36) + Math.random().toString(36).slice(2,7);
+function toast(msg){ const t=$("toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(toast._t); toast._t=setTimeout(()=>t.classList.remove("show"),2600); }
+function debounce(fn,ms){ let t; const d=(...a)=>{clearTimeout(t);t=setTimeout(()=>fn(...a),ms)}; d.flush=(...a)=>{clearTimeout(t);fn(...a)}; d.cancel=()=>clearTimeout(t); return d; }
+const lsGet = k => { try { return localStorage.getItem(k); } catch(e){ return null; } };
+const lsSet = (k,v) => { try { localStorage.setItem(k,v); } catch(e){} };
+const lsDel = k => { try { localStorage.removeItem(k); } catch(e){} };
+const setHash = h => { try { history.replaceState(null,"", h ? "#"+h : location.pathname+location.search); } catch(e){} };
+function setStatus(s){ $("status").textContent = s; }
+
+/* ============================ data layer ============================ */
+function makeDemoStore(){
+  const KEY="stickyboard-demo-v1";
+  let tree=null; try { tree=JSON.parse(lsGet(KEY)||"null"); } catch(e){}
+  if (!tree) tree = demoSeed();
+  let myUid=null; try { myUid=sessionStorage.getItem("sb-demo-uid"); } catch(e){}
+  if (!myUid){ myUid="u"+Math.random().toString(36).slice(2,9); try{ sessionStorage.setItem("sb-demo-uid",myUid); }catch(e){} }
+  const subs=new Set(); let bc=null; try { bc=new BroadcastChannel("stickyboard-demo"); } catch(e){}
+  const split=p=>p.split("/").filter(Boolean);
+  const getAt=p=>split(p).reduce((o,k)=>(o==null?undefined:o[k]),tree);
+  const clone=v=>v===undefined?null:JSON.parse(JSON.stringify(v));
+  function setAt(p,v){ const ks=split(p); let o=tree; for(let i=0;i<ks.length-1;i++){ if(o[ks[i]]==null||typeof o[ks[i]]!=="object") o[ks[i]]={}; o=o[ks[i]]; } const l=ks[ks.length-1]; if(v==null) delete o[l]; else o[l]=JSON.parse(JSON.stringify(v)); }
+  function changed(){ lsSet(KEY,JSON.stringify(tree)); if(bc) bc.postMessage(tree); subs.forEach(s=>s.cb(clone(getAt(s.path)))); }
+  if (bc) bc.onmessage=e=>{ tree=e.data; subs.forEach(s=>s.cb(clone(getAt(s.path)))); };
+  /* emulate the security rules for notes, so the demo behaves like the real thing */
+  function check(p,v){
+    const m=p.match(/^boards\/([^/]+)\/notes\/([^/]+)/); if(!m || S.isTeacher) return;
+    const cur=getAt(`boards/${m[1]}/notes/${m[2]}`);
+    if (getAt(`boards/${m[1]}/meta/open`)!==true) throw new Error("PERMISSION_DENIED");
+    if (cur && cur.uid!==myUid) throw new Error("PERMISSION_DENIED");
+    if (!cur && p===`boards/${m[1]}/notes/${m[2]}` && v && v.uid!==myUid) throw new Error("PERMISSION_DENIED");
+  }
+  const S={
+    demo:true, uid:myUid, isTeacher:false, email:null,
+    async init(){},
+    sub(path,cb){ const s={path,cb}; subs.add(s); setTimeout(()=>cb(clone(getAt(path))),0); return ()=>subs.delete(s); },
+    async get(p){ return clone(getAt(p)); },
+    async set(p,v){ check(p,v); setAt(p,v); changed(); },
+    async update(obj){ for(const [p,v] of Object.entries(obj)) check(p,v); for(const [p,v] of Object.entries(obj)) setAt(p,v); changed(); },
+    async remove(p){ check(p,null); setAt(p,null); changed(); },
+    async teacherLogin(email,pass){ if(pass!=="demo") throw new Error("In demo mode the teacher password is: demo"); S.isTeacher=true; S.email=email||"teacher@demo"; },
+    async logout(){ S.isTeacher=false; },
+    async joinCode(code){ const b=getAt("boardCodes/"+code); if(!b) throw new Error("nocode"); setAt("boardMembers/"+myUid,code); changed(); return b; },
+    async allCodes(){ return clone(getAt("boardCodes"))||{}; },
+    resetDemo(){ tree=demoSeed(); changed(); }
+  };
+  return S;
+}
+function demoSeed(){
+  const b="demo-board", t=Date.now();
+  return {
+    boardCodes:{ OWL4:b },
+    boards:{ [b]:{
+      meta:{title:"What makes a good school?", open:true, showNames:true, links:true, code:"OWL4", created:t},
+      zones:{ z1:{label:"Must have",x:40,y:40,w:460,h:420,color:ZONE_COLORS[2]}, z2:{label:"Nice to have",x:540,y:40,w:460,h:420,color:ZONE_COLORS[0]} },
+      notes:{
+        n1:{text:"Friendly teachers",color:NOTE_COLORS[0],x:70,y:100,uid:"x1",name:"Mia",at:t},
+        n2:{text:"A big library",color:NOTE_COLORS[2],x:580,y:100,uid:"x2",name:"Jonas",at:t},
+        n3:{text:"Good Wi-Fi!!",color:NOTE_COLORS[1],x:300,y:620,uid:"x3",name:"Lea",at:t,links:{n2:true}}
+      }
+    }}
+  };
+}
+
+async function makeFirebaseStore(cfg){
+  const [{initializeApp},A,D] = await Promise.all([
+    import(`https://www.gstatic.com/firebasejs/${FB_VER}/firebase-app.js`),
+    import(`https://www.gstatic.com/firebasejs/${FB_VER}/firebase-auth.js`),
+    import(`https://www.gstatic.com/firebasejs/${FB_VER}/firebase-database.js`)
+  ]);
+  const app=initializeApp(cfg), auth=A.getAuth(app), db=D.getDatabase(app);
+  const r=p=>D.ref(db,p);
+  const S={
+    demo:false, uid:null, isTeacher:false, email:null,
+    async init(){
+      await new Promise(res=>{ const un=A.onAuthStateChanged(auth,u=>{ un(); res(u); }); });
+      if (!auth.currentUser) await A.signInAnonymously(auth);
+      S.uid=auth.currentUser.uid; S.isTeacher=!!auth.currentUser.email; S.email=auth.currentUser.email||null;
+      D.onValue(r(".info/connected"), s=>setStatus(s.val()?"● live":"○ reconnecting…"));
+    },
+    sub(path,cb){ return D.onValue(r(path), s=>cb(s.val()), err=>{ console.error(err); toast("No access to this board."); }); },
+    async get(p){ return (await D.get(r(p))).val(); },
+    set(p,v){ return D.set(r(p),v); },
+    update(obj){ return D.update(r("/"),obj); },
+    remove(p){ return D.remove(r(p)); },
+    async teacherLogin(email,pass){ await A.signInWithEmailAndPassword(auth,email,pass); S.uid=auth.currentUser.uid; S.isTeacher=true; S.email=auth.currentUser.email; },
+    async logout(){ await A.signOut(auth); await A.signInAnonymously(auth); S.uid=auth.currentUser.uid; S.isTeacher=false; S.email=null; },
+    async joinCode(code){ const b=(await D.get(r("boardCodes/"+code))).val(); if(!b) throw new Error("nocode"); await D.set(r("boardMembers/"+S.uid),code); return b; },
+    async allCodes(){ return (await D.get(r("boardCodes"))).val()||{}; }
+  };
+  return S;
+}
+
+/* ============================ state ============================ */
+let store=null;
+const st = {
+  mode:"student", boardId:null, name:"", code:null,
+  meta:{}, zones:{}, notes:{}, boards:{}, codes:{},
+  selected:null, editing:null, connectFrom:null,
+  view:{x:40,y:40,z:1}, fittedOnce:false, cols:false
+};
+const isTeacher = () => st.mode==="teacher";
+const canWrite = () => isTeacher() || st.meta.open===true;
+const isMine = n => !!n && (isTeacher() || n.uid===store.uid);
+const canEdit = n => isMine(n) && canWrite();
+const canLink = () => isTeacher() || (canWrite() && st.meta.links!==false);
+const B = p => `boards/${st.boardId}/${p}`;
+
+/* ============================ boot ============================ */
+(async function boot(){
+  try { store = FIREBASE_CONFIG ? await makeFirebaseStore(FIREBASE_CONFIG) : makeDemoStore(); await store.init(); }
+  catch(e){ console.error(e); $("joinErr").textContent="Could not connect to the database. Check the internet connection."; return; }
+  if (store.demo){
+    $("demoNote").innerHTML="<b>Demo mode</b> – nothing is saved online. Code <span class='code' style='font-size:13px'>OWL4</span>, teacher password <span class='code' style='font-size:13px'>demo</span>. <a href='#' id='resetDemo'>Reset demo</a>";
+    $("resetDemo").onclick=e=>{ e.preventDefault(); store.resetDemo(); toast("Demo reset"); };
+    setStatus("● demo");
+  }
+  wireUI();
+  if (location.hash==="#teacher") showTeacherLogin(true);
+  if (store.isTeacher){ enterTeacher(); return; }
+  const saved=JSON.parse(lsGet("sb-student")||"null");
+  if (saved && saved.code){ $("codeInput").value=saved.code; $("nameInput").value=saved.name||""; if(location.hash!=="#teacher") await joinAsStudent(saved.code,saved.name,true); }
+})();
+
+function showTeacherLogin(on){
+  $("studentJoin").classList.toggle("hidden",on); $("teacherJoin").classList.toggle("hidden",!on);
+  $("joinSub").textContent = on ? "Teacher sign-in" : "Write, place and sort sticky notes together.";
+}
+async function joinAsStudent(code,name,silent){
+  code=(code||"").trim().toUpperCase().replace(/\s+/g,""); name=(name||"").trim().slice(0,24);
+  $("joinErr").textContent="";
+  if (!code){ $("joinErr").textContent="Type the board code."; return; }
+  if (!name){ if(!silent) $("joinErr").textContent="Type your first name."; return; }
+  try {
+    const boardId=await store.joinCode(code);
+    st.mode="student"; st.boardId=boardId; st.name=name; st.code=code;
+    lsSet("sb-student",JSON.stringify({code,name}));
+    enterBoard();
+  } catch(e){ console.error(e); if(!silent) $("joinErr").textContent = e.message==="nocode" ? "That code doesn't exist. Check with your teacher." : "Could not join. Try again."; }
+}
+function showShell(){ ["top","map","zoom","hintBox"].forEach(i=>$(i).classList.remove("hidden")); $("join").classList.add("hidden"); }
+function enterBoard(){
+  showShell(); $("whoAmI").textContent=st.name; st.fittedOnce=false;
+  if (st.boardSub) st.boardSub();
+  st.boardSub = store.sub("boards/"+st.boardId, v=>{ if(!v){ toast("This board was deleted."); return; } applyBoard(v); });
+}
+async function enterTeacher(){
+  st.mode="teacher"; st.name="Teacher";
+  showShell();
+  ["boardPicker","teacherPanelBtn","projBtn"].forEach(i=>$(i).classList.remove("hidden"));
+  $("whoAmI").textContent=store.email||"teacher";
+  $("leaveLbl").textContent=" Sign out";
+  store.sub("boards", v=>{
+    st.boards=v||{}; renderBoardPicker();
+    if (!st.boardId || !st.boards[st.boardId]){
+      const ids=Object.keys(st.boards); const last=lsGet("sb-teacher-board");
+      const pick=ids.includes(last)?last:ids[0];
+      if (pick) selectTeacherBoard(pick); else { st.boardId=null; applyBoard({}); openTeacherPanel(); }
+    }
+  });
+  refreshCodes();
+}
+async function refreshCodes(){ try { st.codes=await store.allCodes(); } catch(e){ st.codes={}; } renderTeacherPanel(); }
+function renderBoardPicker(){
+  const ids=Object.keys(st.boards).sort((a,b)=>(st.boards[b].meta?.created||0)-(st.boards[a].meta?.created||0));
+  $("boardPicker").innerHTML = ids.map(id=>`<option value="${esc(id)}" ${id===st.boardId?"selected":""}>${esc(st.boards[id].meta?.title||"Untitled")}</option>`).join("") || "<option>(no boards yet)</option>";
+}
+function selectTeacherBoard(id){
+  st.boardId=id; lsSet("sb-teacher-board",id); st.fittedOnce=false; st.selected=st.editing=null;
+  if (st.boardSub) st.boardSub();
+  st.boardSub = store.sub("boards/"+id, v=>{ if(v) applyBoard(v); });
+}
+function applyBoard(v){
+  st.meta=v.meta||{}; st.zones=v.zones||{};
+  const incoming=v.notes||{};
+  // keep my unsaved text while typing
+  if (st.editing && incoming[st.editing] && st.notes[st.editing]) incoming[st.editing]={...incoming[st.editing], text:st.notes[st.editing].text};
+  st.notes=incoming;
+  if (st.editing && !st.notes[st.editing]) st.editing=null;
+  if (st.selected && !st.notes[st.selected]) st.selected=null;
+  if (st.editing && !canEdit(st.notes[st.editing])) { st.editing=null; }
+  render();
+  if (!st.fittedOnce && (Object.keys(st.notes).length || Object.keys(st.zones).length)){ st.fittedOnce=true; requestAnimationFrame(fitView); }
+}
+
+/* ============================ rendering ============================ */
+function render(){
+  $("boardTitle").textContent = st.meta.title || "Board";
+  document.title = (st.meta.title||"StickyBoard")+" – StickyBoard";
+  $("closedBanner").classList.toggle("hidden", isTeacher() || st.meta.open===true || !st.boardId);
+  $("newNoteBtn").disabled = !canWrite() || !st.boardId;
+  renderZones(); renderNotes(); renderLines(); renderTool();
+  if (st.cols) renderCols();
+  if (!$("tpanel").classList.contains("hidden")) renderTeacherPanel();
+}
+function showName(n){
+  if (n.uid===store.uid && !isTeacher()) return "you";
+  if (isTeacher() || st.meta.showNames!==false) return n.name||"";
+  return "";
+}
+function renderZones(){
+  const box=$("zones"); const seen=new Set();
+  for (const [id,z] of Object.entries(st.zones)){
+    seen.add(id);
+    let el=box.querySelector(`[data-id="${id}"]`);
+    if (!el){ el=document.createElement("div"); el.className="zone"; el.dataset.id=id; box.appendChild(el); }
+    const live = st.zdrag && st.zdrag.id===id ? {...z,...st.zdrag} : z;
+    Object.assign(el.style,{left:live.x+"px",top:live.y+"px",width:live.w+"px",height:live.h+"px",borderColor:z.color,background:z.color+"10"});
+    el.classList.toggle("edit", isTeacher());
+    const sig=[z.label,z.color,isTeacher()].join("|");
+    if (el.dataset.sig!==sig){
+      el.dataset.sig=sig;
+      el.innerHTML=`<div class="zh" style="color:${esc(z.color)};background:${esc(z.color)}1c"><span class="zl">${esc(z.label)}</span>${isTeacher()?'<button data-zren title="Rename">✎</button><button data-zdel title="Remove area">✕</button>':''}</div>${isTeacher()?`<div class="zr" style="border-color:${esc(z.color)}"></div>`:''}`;
+      if (isTeacher()) attachZoneEvents(el);
+    }
+  }
+  box.querySelectorAll(".zone").forEach(el=>{ if(!seen.has(el.dataset.id)) el.remove(); });
+}
+function renderNotes(){
+  const box=$("notes"); const seen=new Set();
+  const ordered=Object.entries(st.notes).sort((a,b)=>(a[1].at||0)-(b[1].at||0));
+  for (const [id,n] of ordered){
+    seen.add(id);
+    let el=box.querySelector(`[data-id="${id}"]`);
+    if (!el){ el=document.createElement("div"); el.className="note"; el.dataset.id=id; box.appendChild(el); attachNoteEvents(el); }
+    const p=livePos(id,n);
+    el.style.left=p.x+"px"; el.style.top=p.y+"px"; el.style.background=n.color||NOTE_COLORS[0];
+    el.classList.toggle("mine", canEdit(n));
+    el.classList.toggle("selected", st.selected===id);
+    el.classList.toggle("connect-from", st.connectFrom===id);
+    el.classList.toggle("dragging", !!(st.drag && st.drag.id===id));
+    const editing = st.editing===id;
+    const sig = editing ? "EDIT" : [n.text,showName(n)].join("|");
+    if (el.dataset.sig!==sig){
+      el.dataset.sig=sig;
+      if (editing){
+        el.innerHTML=`<textarea maxlength="${MAX_TEXT}" spellcheck="true" lang="en" placeholder="Write here…"></textarea><div class="nf">${esc(showName(n))}</div>`;
+        const ta=el.querySelector("textarea"); ta.value=n.text||"";
+        ta.addEventListener("input",()=>{ grow(ta); n.text=ta.value; saveText(id,ta.value); renderLines(); positionTool(); });
+        ta.addEventListener("keydown",e=>{ if(e.key==="Escape"){ e.preventDefault(); e.stopPropagation(); finishEdit(); } });
+        ta.addEventListener("pointerdown",e=>e.stopPropagation());
+        requestAnimationFrame(()=>{ grow(ta); ta.focus(); ta.setSelectionRange(ta.value.length,ta.value.length); });
+      } else {
+        const t=(n.text||"").trim();
+        el.innerHTML=`<div class="nx ${t?"":"empty"}">${t?esc(n.text):"(empty)"}</div><div class="nf">${esc(showName(n))}</div>`;
+      }
+    }
+  }
+  box.querySelectorAll(".note").forEach(el=>{ if(!seen.has(el.dataset.id)) el.remove(); });
+}
+function grow(ta){ ta.style.height="auto"; ta.style.height=Math.max(70,ta.scrollHeight)+"px"; }
+function livePos(id,n){ return (st.drag && st.drag.id===id) ? {x:st.drag.x,y:st.drag.y} : {x:n.x||0,y:n.y||0}; }
+function noteRect(id){
+  const n=st.notes[id]; if(!n) return null;
+  const el=$("notes").querySelector(`[data-id="${id}"]`);
+  const p=livePos(id,n); const w=el?el.offsetWidth:190, h=el?el.offsetHeight:110;
+  return {x:p.x,y:p.y,w,h,cx:p.x+w/2,cy:p.y+h/2};
+}
+function edgePoint(r,tx,ty){ const dx=tx-r.cx, dy=ty-r.cy; if(!dx&&!dy) return {x:r.cx,y:r.cy}; const s=Math.min((r.w/2+6)/Math.abs(dx||1e-9),(r.h/2+6)/Math.abs(dy||1e-9)); return {x:r.cx+dx*s,y:r.cy+dy*s}; }
+function renderLines(){
+  let html="";
+  for (const [id,n] of Object.entries(st.notes)){
+    if (!n.links) continue;
+    const a=noteRect(id);
+    for (const t of Object.keys(n.links)){
+      const b=noteRect(t); if(!b || t===id) continue;
+      const s=edgePoint(a,b.cx,b.cy), e=edgePoint(b,a.cx,a.cy);
+      const mx=(s.x+e.x)/2, my=(s.y+e.y)/2, nx=-(e.y-s.y)*0.1, ny=(e.x-s.x)*0.1;
+      html+=`<path d="M${s.x},${s.y} Q${mx+nx},${my+ny} ${e.x},${e.y}" fill="none" stroke="#5b6472" stroke-width="2.2" stroke-linecap="round"/><circle cx="${e.x}" cy="${e.y}" r="3.5" fill="#5b6472"/><circle cx="${s.x}" cy="${s.y}" r="3.5" fill="#5b6472"/>`;
+    }
+  }
+  $("lineG").innerHTML=html;
+}
+
+/* ---- floating toolbar above the selected sticky ---- */
+function renderTool(){
+  const t=$("tool"); const id=st.selected, n=st.notes[id];
+  if (!n || st.drag || st.connectFrom || document.body.classList.contains("projector") || st.cols){ t.classList.add("hidden"); return; }
+  const mine=canEdit(n); let h="";
+  if (mine){
+    h += NOTE_COLORS.map(c=>`<button class="dot ${c===(n.color||NOTE_COLORS[0])?"on":""}" data-color="${c}" style="background:${c}" title="Colour"></button>`).join("");
+    h += `<span class="sep"></span>`;
+    if (!st.editing) h += `<button data-act="edit" title="Write">✎</button>`;
+    if (canLink()) h += `<button data-act="connect" title="Connect to another sticky">🔗</button>`;
+  }
+  if (canWrite()) h += `<button data-act="branch" title="New sticky connected to this one">＋ Branch</button>`;
+  if (mine) h += `<button data-act="delete" title="Delete">🗑</button>`;
+  if (!h){ t.classList.add("hidden"); return; }
+  t.innerHTML=h; t.classList.remove("hidden");
+  t.querySelectorAll("[data-color]").forEach(b=>b.onclick=()=>setColor(id,b.dataset.color));
+  t.querySelectorAll("[data-act]").forEach(b=>b.onclick=()=>toolAction(b.dataset.act,id));
+  positionTool();
+}
+function positionTool(){
+  const t=$("tool"); if(t.classList.contains("hidden") || !st.selected) return;
+  const r=noteRect(st.selected); if(!r) return;
+  const m=$("map").getBoundingClientRect();
+  let x=m.left+st.view.x+r.cx*st.view.z - t.offsetWidth/2;
+  let y=m.top+st.view.y+r.y*st.view.z - t.offsetHeight - 10;
+  if (y < m.top+6) y = m.top+st.view.y+(r.y+r.h)*st.view.z + 10;
+  x=Math.max(6,Math.min(innerWidth-t.offsetWidth-6,x));
+  t.style.left=x+"px"; t.style.top=y+"px";
+}
+p_toolPatch();
+function p_toolPatch(){ /* keep toolbar clicks from deselecting */ $("tool").addEventListener("pointerdown",e=>e.stopPropagation()); }
+
+async function toolAction(act,id){
+  const n=st.notes[id]; if(!n) return;
+  if (act==="edit") startEdit(id);
+  else if (act==="delete"){
+    if ((n.text||"").trim() && !confirm("Delete this sticky?")) return;
+    await deleteNote(id);
+  }
+  else if (act==="connect"){ await finishEdit(); st.connectFrom=id; $("connectBanner").classList.remove("hidden"); $("map").classList.add("connecting"); render(); }
+  else if (act==="branch"){
+    await finishEdit();
+    const r=noteRect(id); const spot=freeSpot(r.x+r.w+70, r.y);
+    await newNote(spot.x, spot.y, {[id]:true}, n.color);
+  }
+}
+function cancelConnect(){ st.connectFrom=null; $("connectBanner").classList.add("hidden"); $("map").classList.remove("connecting"); render(); }
+async function connectTo(target){
+  const from=st.connectFrom; cancelConnect();
+  if (!from || from===target || !st.notes[from]) return;
+  const has = st.notes[from].links && st.notes[from].links[target];
+  try { await store.set(B(`notes/${from}/links/${target}`), has?null:true); toast(has?"Line removed":"Connected"); }
+  catch(e){ toast("Could not connect."); }
+}
+
+/* ============================ pan / zoom ============================ */
+function applyView(){ $("world").style.transform=`translate(${st.view.x}px,${st.view.y}px) scale(${st.view.z})`; positionTool(); }
+function screenToWorld(cx,cy){ const r=$("map").getBoundingClientRect(); return {x:(cx-r.left-st.view.x)/st.view.z, y:(cy-r.top-st.view.y)/st.view.z}; }
+function zoomAt(f,cx,cy){
+  const r=$("map").getBoundingClientRect(); if(cx==null){ cx=r.left+r.width/2; cy=r.top+r.height/2; }
+  const w=screenToWorld(cx,cy); st.view.z=Math.min(2.5,Math.max(0.2,st.view.z*f));
+  st.view.x=cx-r.left-w.x*st.view.z; st.view.y=cy-r.top-w.y*st.view.z; applyView();
+}
+function fitView(){
+  const r=$("map").getBoundingClientRect(); let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+  for (const id of Object.keys(st.notes)){ const q=noteRect(id); x0=Math.min(x0,q.x);y0=Math.min(y0,q.y);x1=Math.max(x1,q.x+q.w);y1=Math.max(y1,q.y+q.h); }
+  for (const z of Object.values(st.zones)){ x0=Math.min(x0,z.x);y0=Math.min(y0,z.y);x1=Math.max(x1,z.x+z.w);y1=Math.max(y1,z.y+z.h); }
+  if (x0===Infinity){ st.view={x:40,y:40,z:1}; applyView(); return; }
+  const pad=50; const z=Math.min(1.3,Math.max(0.2,Math.min((r.width-pad*2)/(x1-x0||1),(r.height-pad*2)/(y1-y0||1))));
+  st.view={z, x:r.width/2-((x0+x1)/2)*z, y:r.height/2-((y0+y1)/2)*z}; applyView();
+}
+function centerOn(id){ const q=noteRect(id); if(!q) return; const r=$("map").getBoundingClientRect(); st.view.x=r.width/2-q.cx*st.view.z; st.view.y=r.height/2-q.cy*st.view.z; applyView(); }
+
+function wireMap(){
+  const map=$("map"); const ptrs=new Map();
+  map.addEventListener("pointerdown",e=>{
+    ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if (ptrs.size===2){
+      const [a,b]=[...ptrs.values()]; const mid={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
+      if (st.drag){ st.drag=null; render(); } st.press=null; st.pan=null; map.classList.remove("panning");
+      st.pinch={d0:Math.hypot(a.x-b.x,a.y-b.y)||1, z0:st.view.z, w0:screenToWorld(mid.x,mid.y)};
+    }
+  },true);
+  map.addEventListener("pointermove",e=>{
+    if (!ptrs.has(e.pointerId)) return; ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if (st.pinch && ptrs.size>=2){ const [a,b]=[...ptrs.values()]; const r=map.getBoundingClientRect(); const mid={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
+      const z=Math.min(2.5,Math.max(0.2,st.pinch.z0*Math.hypot(a.x-b.x,a.y-b.y)/st.pinch.d0));
+      st.view={z,x:mid.x-r.left-st.pinch.w0.x*z,y:mid.y-r.top-st.pinch.w0.y*z}; applyView(); }
+  },true);
+  const pend=e=>{ ptrs.delete(e.pointerId); if(ptrs.size<2) st.pinch=null; };
+  map.addEventListener("pointerup",pend,true); map.addEventListener("pointercancel",pend,true);
+  map.addEventListener("pointerdown",e=>{
+    if (e.target.closest(".note") || e.target.closest(".zh") || e.target.closest(".zr")) return;
+    if (st.connectFrom) cancelConnect();
+    if (st.editing) finishEdit();
+    if (st.selected){ st.selected=null; render(); }
+    st.pan={sx:e.clientX,sy:e.clientY,vx:st.view.x,vy:st.view.y}; map.classList.add("panning"); map.setPointerCapture(e.pointerId);
+  });
+  map.addEventListener("pointermove",e=>{ if(!st.pan||st.pinch) return; st.view.x=st.pan.vx+(e.clientX-st.pan.sx); st.view.y=st.pan.vy+(e.clientY-st.pan.sy); applyView(); });
+  const end=()=>{ st.pan=null; map.classList.remove("panning"); };
+  map.addEventListener("pointerup",end); map.addEventListener("pointercancel",end);
+  map.addEventListener("wheel",e=>{ e.preventDefault(); zoomAt(e.deltaY<0?1.1:1/1.1,e.clientX,e.clientY); },{passive:false});
+  map.addEventListener("dblclick",e=>{
+    if (e.target.closest(".note")||e.target.closest(".zh")) return; if(!canWrite()||!st.boardId) return;
+    const w=screenToWorld(e.clientX,e.clientY); newNote(Math.round(w.x-95),Math.round(w.y-40));
+  });
+  $("zIn").onclick=()=>zoomAt(1.2); $("zOut").onclick=()=>zoomAt(1/1.2); $("zFit").onclick=fitView;
+  applyView();
+}
+
+/* ============================ notes ============================ */
+function attachNoteEvents(el){
+  el.addEventListener("pointerdown",e=>{
+    if (e.button!==0) return; e.stopPropagation();
+    const id=el.dataset.id, n=st.notes[id]; if(!n) return;
+    const w=screenToWorld(e.clientX,e.clientY);
+    st.press={id,sx:e.clientX,sy:e.clientY,ox:w.x-(n.x||0),oy:w.y-(n.y||0),moved:false,can:canEdit(n)};
+    el.setPointerCapture(e.pointerId);
+  });
+  el.addEventListener("pointermove",e=>{
+    if (st.pinch) return; const pr=st.press; if(!pr||pr.id!==el.dataset.id) return;
+    if (!pr.moved && Math.hypot(e.clientX-pr.sx,e.clientY-pr.sy)<5) return;
+    if (!pr.can || st.connectFrom){
+      if (!pr.moved){ pr.moved=true; pr.vx=st.view.x; pr.vy=st.view.y; const n=st.notes[pr.id];
+        if (!st.connectFrom && n && !isMine(n)) toast("You can only move your own stickies."); }
+      st.view.x=pr.vx+(e.clientX-pr.sx); st.view.y=pr.vy+(e.clientY-pr.sy); applyView(); return;
+    }
+    if (!pr.moved){ pr.moved=true; $("tool").classList.add("hidden"); }
+    const w=screenToWorld(e.clientX,e.clientY);
+    st.drag={id:pr.id,x:Math.round(w.x-pr.ox),y:Math.round(w.y-pr.oy)};
+    el.style.left=st.drag.x+"px"; el.style.top=st.drag.y+"px"; el.classList.add("dragging");
+    renderLines();
+  });
+  el.addEventListener("pointerup",async e=>{
+    const pr=st.press; st.press=null; if(!pr||pr.id!==el.dataset.id) return;
+    if (pr.moved && st.drag){
+      const {id,x,y}=st.drag; st.drag=null; el.classList.remove("dragging");
+      st.notes[id].x=x; st.notes[id].y=y; render();
+      try { await store.update({[B(`notes/${id}/x`)]:x,[B(`notes/${id}/y`)]:y}); } catch(err){ toast("Could not move this sticky."); }
+      return;
+    }
+    if (pr.moved) return;
+    clickNote(pr.id);
+  });
+}
+async function clickNote(id){
+  if (st.connectFrom){ connectTo(id); return; }
+  if (st.editing && st.editing!==id) await finishEdit();
+  st.selected=id;
+  if (canEdit(st.notes[id]) && st.editing!==id) startEdit(id); else render();
+}
+function startEdit(id){ if(!canEdit(st.notes[id])) return; st.selected=id; st.editing=id; render(); }
+const saveText = debounce(async (id,text)=>{
+  if (!st.notes[id]) return;
+  try { await store.set(B(`notes/${id}/text`), text.slice(0,MAX_TEXT)); }
+  catch(e){ toast("Not saved – is the board paused?"); }
+},600);
+async function finishEdit(){
+  const id=st.editing; if(!id) return;
+  st.editing=null;
+  const n=st.notes[id];
+  if (n){
+    saveText.flush(id,n.text||"");
+    if (!(n.text||"").trim()) { await deleteNote(id,true); return; }
+  }
+  render();
+}
+async function deleteNote(id,quiet){
+  const upd={[B(`notes/${id}`)]:null};
+  if (st.editing===id) st.editing=null; if (st.selected===id) st.selected=null;
+  saveText.cancel();
+  try { await store.update(upd); if(!quiet) toast("Sticky deleted"); } catch(e){ if(!quiet) toast("Could not delete."); }
+  render();
+}
+function freeSpot(x,y){
+  const ids=Object.keys(st.notes); let tries=0;
+  while (ids.some(i=>{ const q=noteRect(i); return Math.abs(q.x-x)<200 && Math.abs(q.y-y)<120; }) && tries<40){ y+=130; tries++; if(tries%5===0){ x+=210; y-=650; } }
+  return {x:Math.round(x),y:Math.round(y)};
+}
+async function newNote(x,y,links,color){
+  if (!st.boardId) return; if(!canWrite()){ toast("The board is paused."); return; }
+  await finishEdit();
+  if (x==null){ const r=$("map").getBoundingClientRect(); const w=screenToWorld(r.left+r.width/2-95,r.top+r.height/2-55); ({x,y}=freeSpot(w.x,w.y)); }
+  const id=nid();
+  const myColor = color || lsGet("sb-color") || NOTE_COLORS[0];
+  const n={text:"",color:myColor,x,y,uid:store.uid,name:st.name,at:Date.now()};
+  if (links) n.links=links;
+  try { await store.set(B(`notes/${id}`),n); st.notes[id]=n; st.selected=id; st.editing=id; render(); }
+  catch(e){ console.error(e); toast("Could not add the sticky."); }
+}
+async function setColor(id,c){
+  lsSet("sb-color",c);
+  try { await store.set(B(`notes/${id}/color`),c); st.notes[id].color=c; render(); } catch(e){ toast("Could not change the colour."); }
+}
+
+/* ============================ zones (teacher) ============================ */
+function attachZoneEvents(el){
+  const id=el.dataset.id;
+  const start=(e,mode)=>{
+    if (e.target.closest("button")) return;
+    e.stopPropagation(); const z=st.zones[id]; const w=screenToWorld(e.clientX,e.clientY);
+    st.zpress={mode,sx:w.x,sy:w.y,z:{...z}}; e.target.setPointerCapture(e.pointerId);
+  };
+  const move=e=>{
+    const p=st.zpress; if(!p) return; const w=screenToWorld(e.clientX,e.clientY); const dx=w.x-p.sx, dy=w.y-p.sy;
+    st.zdrag = p.mode==="move" ? {id,x:Math.round(p.z.x+dx),y:Math.round(p.z.y+dy)} : {id,w:Math.max(200,Math.round(p.z.w+dx)),h:Math.max(140,Math.round(p.z.h+dy))};
+    renderZones();
+  };
+  const up=async()=>{
+    const d=st.zdrag; st.zpress=null; st.zdrag=null; if(!d) return;
+    const upd={}; for(const k of ["x","y","w","h"]) if(d[k]!=null){ upd[B(`zones/${id}/${k}`)]=d[k]; st.zones[id][k]=d[k]; }
+    renderZones(); try { await store.update(upd); } catch(e){ toast("Could not move the area."); }
+  };
+  const zh=el.querySelector(".zh"), zr=el.querySelector(".zr");
+  zh.addEventListener("pointerdown",e=>start(e,"move")); zh.addEventListener("pointermove",move); zh.addEventListener("pointerup",up);
+  zr.addEventListener("pointerdown",e=>start(e,"size")); zr.addEventListener("pointermove",move); zr.addEventListener("pointerup",up);
+  el.querySelector("[data-zren]").onclick=()=>renameZone(id);
+  el.querySelector("[data-zdel]").onclick=()=>deleteZone(id);
+}
+async function addZone(){
+  const label=$("newZoneName").value.trim() || `Area ${Object.keys(st.zones).length+1}`;
+  const zs=Object.values(st.zones); const x = zs.length ? Math.max(...zs.map(z=>z.x+z.w))+40 : 40;
+  const y = zs.length ? Math.min(...zs.map(z=>z.y)) : 40;
+  const id="z"+Date.now().toString(36);
+  try { await store.set(B(`zones/${id}`),{label,x,y,w:420,h:440,color:ZONE_COLORS[zs.length%ZONE_COLORS.length]}); $("newZoneName").value=""; }
+  catch(e){ toast("Could not add the area."); }
+}
+async function renameZone(id){ const t=prompt("Area name:",st.zones[id]?.label||""); if(t&&t.trim()) try{ await store.set(B(`zones/${id}/label`),t.trim()); }catch(e){ toast("Could not rename."); } }
+async function deleteZone(id){ if(!confirm(`Remove the area "${st.zones[id]?.label}"? The stickies in it stay.`)) return; try{ await store.remove(B(`zones/${id}`)); }catch(e){ toast("Could not remove."); } }
+function zoneOf(id){
+  const q=noteRect(id); let best=null, area=Infinity;
+  for (const [zid,z] of Object.entries(st.zones)){
+    if (q.cx>=z.x && q.cx<=z.x+z.w && q.cy>=z.y && q.cy<=z.y+z.h && z.w*z.h<area){ best=zid; area=z.w*z.h; }
+  }
+  return best;
+}
+
+/* ============================ columns view ============================ */
+function toggleCols(on){
+  st.cols = on ?? !st.cols;
+  if (st.cols){ finishEdit(); st.selected=null; }
+  $("cols").classList.toggle("hidden",!st.cols);
+  $("colsBtn").innerHTML = st.cols ? '✥<span class="lbl"> Board</span>' : '▥<span class="lbl"> Columns</span>';
+  render();
+}
+function renderCols(){
+  const groups={}; const order=Object.entries(st.zones).sort((a,b)=>a[1].x-b[1].x||a[1].y-b[1].y).map(([id])=>id);
+  order.forEach(z=>groups[z]=[]); groups._none=[];
+  for (const id of Object.keys(st.notes)) (groups[zoneOf(id)||"_none"]).push(id);
+  const card=id=>{ const n=st.notes[id]; return `<div class="ccard" data-go="${esc(id)}" style="background:${esc(n.color||NOTE_COLORS[0])}">${esc(n.text||"(empty)")}${showName(n)?`<div class="nf">${esc(showName(n))}</div>`:""}</div>`; };
+  const sortPos=a=>a.sort((i,j)=>(st.notes[i].y-st.notes[j].y)||(st.notes[i].x-st.notes[j].x));
+  let h = order.map(z=>`<div class="col" style="border-top:4px solid ${esc(st.zones[z].color)}"><h3>${esc(st.zones[z].label)} <span class="n">${groups[z].length}</span></h3>${sortPos(groups[z]).map(card).join("")||'<div class="small">nothing yet</div>'}</div>`).join("");
+  if (groups._none.length || !order.length) h += `<div class="col"><h3>${order.length?"Not sorted yet":"All stickies"} <span class="n">${groups._none.length}</span></h3>${sortPos(groups._none).map(card).join("")||'<div class="small">nothing yet</div>'}</div>`;
+  $("cols").innerHTML=h;
+  $("cols").querySelectorAll("[data-go]").forEach(c=>c.onclick=()=>{ toggleCols(false); centerOn(c.dataset.go); st.selected=c.dataset.go; render(); });
+}
+
+/* ============================ teacher panel ============================ */
+function openTeacherPanel(){ finishEdit(); $("tpanel").classList.remove("hidden"); refreshCodes(); }
+const WORDS=["FOX","OWL","BEAR","WOLF","LYNX","HAWK","DEER","SEAL","CROW","MOLE","FROG","CRAB","DOVE","GOAT","LION","PUMA","YAK","ELK","BEE","ANT"];
+function genCode(){ for(let i=0;i<50;i++){ const c=WORDS[Math.floor(Math.random()*WORDS.length)]+(2+Math.floor(Math.random()*8)); if(!st.codes[c]) return c; } return "B"+Math.random().toString(36).slice(2,6).toUpperCase(); }
+function codeOfBoard(){ return Object.entries(st.codes||{}).filter(([,b])=>b===st.boardId).map(([k])=>k); }
+function renderTeacherPanel(){
+  if (!isTeacher()) return;
+  const has=!!st.boardId && !!st.boards[st.boardId];
+  $("tBoardArea").classList.toggle("hidden",!has); if(!has) return;
+  if (document.activeElement!==$("tTitle")) $("tTitle").value=st.meta.title||"";
+  $("tOpen").checked=st.meta.open===true; $("tNames").checked=st.meta.showNames!==false; $("tLinks").checked=st.meta.links!==false;
+  $("tCode").textContent = codeOfBoard().join(" ") || "–";
+  $("tZones").innerHTML = Object.entries(st.zones).map(([id,z])=>{
+    const n=Object.keys(st.notes).filter(i=>zoneOf(i)===id).length;
+    return `<div class="zrow"><span class="sw" style="background:${esc(z.color)}"></span><b class="grow">${esc(z.label)}</b><span class="small">${n} stickies</span><button data-zr="${esc(id)}">✎</button><button class="danger" data-zd="${esc(id)}">✕</button></div>`;
+  }).join("") || '<div class="small">No areas yet – the board is one open space.</div>';
+  $("tZones").querySelectorAll("[data-zr]").forEach(b=>b.onclick=()=>renameZone(b.dataset.zr));
+  $("tZones").querySelectorAll("[data-zd]").forEach(b=>b.onclick=()=>deleteZone(b.dataset.zd));
+}
+async function createBoard(){
+  const title=$("newBoardTitle").value.trim(); if(!title){ toast("Give the board a title."); return; }
+  const id="b"+Date.now().toString(36); const code=genCode();
+  try {
+    await store.update({[`boards/${id}`]:{meta:{title,open:true,showNames:true,links:true,code,created:Date.now()}}, [`boardCodes/${code}`]:id});
+    $("newBoardTitle").value=""; await refreshCodes(); selectTeacherBoard(id); toast(`Board created – code ${code}`);
+  } catch(e){ console.error(e); toast("Could not create the board."); }
+}
+async function newCode(){
+  if (!confirm("Make a new code? The old code stops working and students will need to join again with the new one.")) return;
+  const upd={}; codeOfBoard().forEach(k=>upd[`boardCodes/${k}`]=null);
+  const c=genCode(); upd[`boardCodes/${c}`]=st.boardId; upd[B("meta/code")]=c;
+  try { await store.update(upd); await refreshCodes(); } catch(e){ toast("Could not change the code."); }
+}
+async function setMeta(k,v,msg){ try { await store.set(B(`meta/${k}`),v); if(msg) toast(msg); } catch(e){ toast("Could not save."); } }
+async function clearNotes(){
+  if (!confirm(`Remove all ${Object.keys(st.notes).length} stickies from this board? Download a backup first if you need them.`)) return;
+  try { await store.remove(B("notes")); toast("All stickies removed"); } catch(e){ toast("Could not remove."); }
+}
+async function deleteBoard(){
+  if (!confirm(`Delete the whole board "${st.meta.title}"? This can't be undone.`)) return;
+  const upd={[`boards/${st.boardId}`]:null}; codeOfBoard().forEach(k=>upd[`boardCodes/${k}`]=null);
+  try { st.boardSub && st.boardSub(); st.boardId=null; await store.update(upd); lsDel("sb-teacher-board"); refreshCodes(); toast("Board deleted"); }
+  catch(e){ toast("Could not delete."); }
+}
+function printCode(){
+  const c=codeOfBoard()[0]; if(!c) return;
+  const url=location.origin+location.pathname;
+  $("printSheet").innerHTML = Array.from({length:4},()=>`<div class="pcard"><div style="font-weight:700">${esc(st.meta.title)}</div><div class="pc">${esc(c)}</div><div style="margin-top:8px">${esc(url)}</div></div>`).join("");
+  window.print();
+}
+function download(name,content,type){ const blob=new Blob([content],{type}); const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000); }
+const fileBase=()=>(st.meta.title||"board").replace(/[^\w\-äöüÄÖÜß ]+/g,"").trim().replace(/\s+/g,"_")||"board";
+function exportCsv(){
+  const q=v=>`"${String(v??"").replace(/"/g,'""')}"`;
+  const rows=[["Area","Text","Written by","Connected to"]];
+  for (const [id,n] of Object.entries(st.notes)){
+    const z=zoneOf(id); rows.push([z?st.zones[z].label:"", n.text, n.name, Object.keys(n.links||{}).map(t=>st.notes[t]?.text?.slice(0,40)).filter(Boolean).join(" | ")]);
+  }
+  download(fileBase()+".csv","﻿"+rows.map(r=>r.map(q).join(";")).join("\r\n"),"text/csv;charset=utf-8");
+}
+function exportJson(){ download(fileBase()+"_backup.json", JSON.stringify({stickyboard:1, board:{meta:st.meta,zones:st.zones,notes:st.notes}},null,2),"application/json"); }
+async function importJson(file){
+  try {
+    const d=JSON.parse(await file.text()); if(!d.board) throw 0;
+    if (!confirm(`Restore "${d.board.meta?.title}" as a NEW board?`)) return;
+    const id="b"+Date.now().toString(36), code=genCode();
+    await store.update({[`boards/${id}`]:{meta:{...d.board.meta,title:(d.board.meta?.title||"Board")+" (restored)",code,created:Date.now(),open:false},zones:d.board.zones||{},notes:d.board.notes||{}}, [`boardCodes/${code}`]:id});
+    await refreshCodes(); selectTeacherBoard(id); toast("Backup restored (students can't edit their old stickies on the new board).");
+  } catch(e){ toast("That isn't a StickyBoard backup file."); }
+}
+
+/* ============================ wiring ============================ */
+function wireUI(){
+  wireMap();
+  $("joinBtn").onclick=()=>joinAsStudent($("codeInput").value,$("nameInput").value);
+  $("nameInput").addEventListener("keydown",e=>{ if(e.key==="Enter") $("joinBtn").click(); });
+  $("codeInput").addEventListener("keydown",e=>{ if(e.key==="Enter") $("nameInput").focus(); });
+  $("toTeacher").onclick=e=>{ e.preventDefault(); setHash("teacher"); showTeacherLogin(true); };
+  $("toStudent").onclick=e=>{ e.preventDefault(); setHash(""); showTeacherLogin(false); };
+  $("tLoginBtn").onclick=async()=>{ $("tErr").textContent=""; try { await store.teacherLogin($("tEmail").value.trim(),$("tPass").value); enterTeacher(); } catch(e){ $("tErr").textContent = e.message&&e.message.includes("demo") ? e.message : "Sign-in failed. Check e-mail and password."; } };
+  $("tPass").addEventListener("keydown",e=>{ if(e.key==="Enter") $("tLoginBtn").click(); });
+  $("leaveBtn").onclick=async()=>{ await finishEdit(); if(isTeacher()){ await store.logout(); setHash(""); location.reload(); return; } lsDel("sb-student"); location.reload(); };
+  $("newNoteBtn").onclick=()=>{ if(st.cols) toggleCols(false); newNote(); };
+  $("colsBtn").onclick=()=>toggleCols();
+  $("connectCancel").onclick=cancelConnect;
+  $("projBtn").onclick=()=>{ document.body.classList.toggle("projector"); if(document.body.classList.contains("projector")){ $("tpanel").classList.add("hidden"); finishEdit(); st.selected=null; render(); setTimeout(fitView,50); } };
+  $("teacherPanelBtn").onclick=()=>{ if($("tpanel").classList.contains("hidden")) openTeacherPanel(); else $("tpanel").classList.add("hidden"); };
+  $("tpClose").onclick=()=>$("tpanel").classList.add("hidden");
+  $("boardPicker").onchange=e=>selectTeacherBoard(e.target.value);
+  $("newBoardBtn").onclick=createBoard;
+  $("newBoardTitle").addEventListener("keydown",e=>{ if(e.key==="Enter") createBoard(); });
+  $("tTitleSave").onclick=()=>{ const t=$("tTitle").value.trim(); if(t) setMeta("title",t,"Saved"); };
+  $("tOpen").onchange=e=>setMeta("open",e.target.checked,e.target.checked?"Students can write now":"Board paused");
+  $("tNames").onchange=e=>setMeta("showNames",e.target.checked,e.target.checked?"Names are visible":"Names are hidden from students");
+  $("tLinks").onchange=e=>setMeta("links",e.target.checked);
+  $("tNewCode").onclick=newCode; $("tPrint").onclick=printCode;
+  $("newZoneBtn").onclick=addZone; $("newZoneName").addEventListener("keydown",e=>{ if(e.key==="Enter") addZone(); });
+  $("expCsv").onclick=exportCsv; $("expJson").onclick=exportJson;
+  $("impJsonBtn").onclick=()=>$("impJson").click();
+  $("impJson").onchange=e=>{ if(e.target.files[0]) importJson(e.target.files[0]); e.target.value=""; };
+  $("clearNotesBtn").onclick=clearNotes; $("delBoardBtn").onclick=deleteBoard;
+  $("tSignOut").onclick=()=>$("leaveBtn").click();
+  document.addEventListener("keydown",e=>{
+    if (e.key==="Escape"){ if(st.connectFrom) cancelConnect(); else if(st.editing) finishEdit(); else if(st.cols) toggleCols(false); else if(document.body.classList.contains("projector")) document.body.classList.remove("projector"); else if(st.selected){ st.selected=null; render(); } }
+    if ((e.key==="Delete"||e.key==="Backspace") && st.selected && !st.editing && document.activeElement.tagName!=="INPUT" && canEdit(st.notes[st.selected])){ e.preventDefault(); toolAction("delete",st.selected); }
+  });
+  window.addEventListener("resize",positionTool);
+  window.addEventListener("pagehide",()=>{ if(st.editing && st.notes[st.editing]) saveText.flush(st.editing,st.notes[st.editing].text||""); });
+}
+</script>
+</body>
+</html>

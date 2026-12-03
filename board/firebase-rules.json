@@ -1,0 +1,71 @@
+{
+  "rules": {
+    "codes": {
+      ".read": "auth != null && auth.token.email === 'herr.archer.schule@gmail.com'",
+      ".write": "auth != null && auth.token.email === 'herr.archer.schule@gmail.com'",
+      "$code": {
+        ".read": "auth != null",
+        ".validate": "newData.hasChildren(['story', 'group'])"
+      }
+    },
+    "members": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.isString() && root.child('codes').child(newData.val()).exists()"
+      }
+    },
+    "stories": {
+      ".read": "auth != null",
+      ".write": "auth != null && auth.token.email === 'herr.archer.schule@gmail.com'",
+      "$s": {
+        "passages": {
+          "$p": {
+            ".write": "auth != null && root.child('stories').child($s).child('meta/open').val() === true && root.child('members').child(auth.uid).exists() && root.child('codes').child(root.child('members').child(auth.uid).val()).child('story').val() === $s && (!data.exists() || data.child('group').val() === root.child('codes').child(root.child('members').child(auth.uid).val()).child('group').val()) && (!newData.exists() || newData.child('group').val() === root.child('codes').child(root.child('members').child(auth.uid).val()).child('group').val())",
+            ".validate": "newData.hasChildren(['title', 'text', 'group', 'x', 'y']) && newData.child('title').isString() && newData.child('title').val().length > 0 && newData.child('title').val().length <= 80 && newData.child('text').isString() && newData.child('text').val().length <= 8000 && newData.child('x').isNumber() && newData.child('y').isNumber()"
+          }
+        },
+        "images": {
+          "$i": {
+            ".write": "auth != null && root.child('stories').child($s).child('meta/open').val() === true && root.child('members').child(auth.uid).exists() && root.child('codes').child(root.child('members').child(auth.uid).val()).child('story').val() === $s && (!data.exists() || data.child('group').val() === root.child('codes').child(root.child('members').child(auth.uid).val()).child('group').val()) && (!newData.exists() || newData.child('group').val() === root.child('codes').child(root.child('members').child(auth.uid).val()).child('group').val())",
+            ".validate": "newData.hasChildren(['data', 'group']) && newData.child('data').isString() && newData.child('data').val().beginsWith('data:image/') && newData.child('data').val().length < 400000"
+          }
+        },
+        "locks": {
+          "$p": {
+            ".write": "auth != null && root.child('members').child(auth.uid).exists() && root.child('codes').child(root.child('members').child(auth.uid).val()).child('story').val() === $s && root.child('stories').child($s).child('passages').child($p).child('group').val() === root.child('codes').child(root.child('members').child(auth.uid).val()).child('group').val()",
+            ".validate": "newData.hasChildren(['uid', 'name', 'at'])"
+          }
+        }
+      }
+    },
+    "boardCodes": {
+      ".read": "auth != null && auth.token.email === 'herr.archer.schule@gmail.com'",
+      ".write": "auth != null && auth.token.email === 'herr.archer.schule@gmail.com'",
+      "$code": {
+        ".read": "auth != null",
+        ".validate": "newData.isString()"
+      }
+    },
+    "boardMembers": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.isString() && root.child('boardCodes').child(newData.val()).exists()"
+      }
+    },
+    "boards": {
+      ".read": "auth != null && auth.token.email === 'herr.archer.schule@gmail.com'",
+      ".write": "auth != null && auth.token.email === 'herr.archer.schule@gmail.com'",
+      "$b": {
+        ".read": "auth != null && root.child('boardMembers').child(auth.uid).exists() && root.child('boardCodes').child(root.child('boardMembers').child(auth.uid).val()).val() === $b",
+        "notes": {
+          "$n": {
+            ".write": "auth != null && root.child('boards').child($b).child('meta/open').val() === true && root.child('boardMembers').child(auth.uid).exists() && root.child('boardCodes').child(root.child('boardMembers').child(auth.uid).val()).val() === $b && (!data.exists() || data.child('uid').val() === auth.uid) && (!newData.exists() || newData.child('uid').val() === auth.uid)",
+            ".validate": "newData.hasChildren(['uid', 'x', 'y']) && newData.child('x').isNumber() && newData.child('y').isNumber() && (!newData.child('text').exists() || (newData.child('text').isString() && newData.child('text').val().length <= 500)) && (!newData.child('name').exists() || (newData.child('name').isString() && newData.child('name').val().length <= 24))"
+          }
+        }
+      }
+    }
+  }
+}
