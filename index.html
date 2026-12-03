@@ -100,6 +100,8 @@ label{font-size:13px;color:var(--muted);display:block;margin:10px 0 4px}
 .edthumb img{width:110px;height:80px;object-fit:cover;margin:0 0 3px}
 #player .plink.broken{color:var(--danger);text-decoration:line-through;cursor:default}
 #player .pnav{display:flex;gap:8px;margin-top:22px;border-top:1px solid var(--line);padding-top:12px}
+#pTts.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+#player .ptext .reading{background:#fff3c4;border-radius:4px}
 
 /* Projector mode */
 body.projector #top .hide-proj, body.projector .side, body.projector #legend{display:none!important}
@@ -296,6 +298,7 @@ body.projector .card .t{font-size:16px}
     <div class="pnav">
       <button id="pBack">← Back</button>
       <button id="pRestart">↺ Restart</button>
+      <button id="pTts" title="Read the story aloud" aria-pressed="false">🔊 Read aloud</button>
       <div class="grow"></div>
       <button id="pClose" class="primary">Close</button>
     </div>
@@ -1015,11 +1018,65 @@ async function deletePassage(){
 }
 
 /* ============================ player ============================ */
+/* Text to speech (read aloud) */
+const tts={ok:("speechSynthesis" in window)&&typeof SpeechSynthesisUtterance!=="undefined", on:false, voice:null, run:0};
+try{ tts.on = localStorage.getItem("sw-tts")==="1"; }catch(e){}
+function ttsPickVoice(){
+  if(!tts.ok) return; const vs=speechSynthesis.getVoices(); if(!vs.length) return;
+  const en=vs.filter(v=>/^en[-_]/i.test(v.lang)||/^en$/i.test(v.lang));
+  tts.voice = en.find(v=>/en[-_]GB/i.test(v.lang)&&/google|natural|online/i.test(v.name))
+           || en.find(v=>/google|natural|online/i.test(v.name))
+           || en.find(v=>/en[-_]GB/i.test(v.lang)) || en[0] || null;
+}
+if(tts.ok){ ttsPickVoice(); speechSynthesis.onvoiceschanged=ttsPickVoice; }
+function ttsStop(){ tts.run++; if(tts.ok) speechSynthesis.cancel(); document.querySelectorAll("#pText .reading").forEach(e=>e.classList.remove("reading")); }
+function ttsUpdateBtn(){
+  const b=$("pTts"); if(!b) return;
+  if(!tts.ok){ b.classList.add("hidden"); return; }
+  b.classList.toggle("on",tts.on); b.setAttribute("aria-pressed",tts.on?"true":"false");
+  b.textContent = tts.on ? "🔊 Reading aloud" : "🔇 Read aloud";
+  b.title = tts.on ? "Turn reading aloud off" : "Read the story aloud";
+}
+/* parts = [{text, el}] ; spoken one after another, long text split into sentences (Chrome cuts off long utterances) */
+function ttsSpeak(parts){
+  ttsStop(); if(!tts.ok||!tts.on) return;
+  const my=tts.run; const q=[];
+  for(const pt of parts){
+    const clean=(pt.text||"").replace(/\s+/g," ").trim(); if(!clean) continue;
+    const chunks=clean.match(/[^.!?…]+[.!?…]+["'”’)]*|[^.!?…]+$/g)||[clean];
+    for(const c of chunks){ const t=c.trim(); if(t) q.push({t, el:pt.el}); }
+  }
+  let i=0;
+  const next=()=>{
+    if(my!==tts.run) return;
+    document.querySelectorAll("#pText .reading").forEach(e=>e.classList.remove("reading"));
+    if(i>=q.length) return;
+    const it=q[i++]; if(it.el) it.el.classList.add("reading");
+    const u=new SpeechSynthesisUtterance(it.t); u.lang=tts.voice?tts.voice.lang:"en-GB"; if(tts.voice) u.voice=tts.voice; u.rate=0.9;
+    u.onend=next; u.onerror=next; speechSynthesis.speak(u);
+  };
+  setTimeout(next,60); // let cancel() settle first
+}
+function ttsReadCurrent(){
+  if(!tts.on||!tts.ok) return;
+  const box=$("pText"); const parts=[{text:$("pTitle").textContent+"."}];
+  const links=[];
+  for(const n of box.childNodes){
+    if(n.nodeType===3){ const sp=document.createElement("span"); sp.textContent=n.textContent; box.replaceChild(sp,n); parts.push({text:sp.textContent, el:sp}); }
+    else if(n.classList && n.classList.contains("plink") && !n.classList.contains("broken")) links.push(n);
+    else if(n.tagName==="DIV" && n.textContent.includes("THE END")) parts.push({text:"The end.", el:n});
+  }
+  if(links.length){ parts.push({text: links.length>1 ? "Your choices:" : "Your choice:"});
+    links.forEach((l,k)=>parts.push({text:(links.length>1&&k===links.length-1?"or, ":"")+l.textContent+".", el:l})); }
+  ttsSpeak(parts);
+}
+function toggleTts(){ tts.on=!tts.on; try{ localStorage.setItem("sw-tts",tts.on?"1":"0"); }catch(e){} ttsUpdateBtn(); if(tts.on) ttsReadCurrent(); else ttsStop(); }
+function closePlayer(){ ttsStop(); $("player").classList.add("hidden"); }
 function openPlayer(fromId){
   const startId = fromId || st.meta.start || Object.keys(st.passages)[0];
   if (!startId){ toast("The story has no passages yet."); return; }
-  st.play={hist:[startId]}; showPlay();
-  $("player").classList.remove("hidden");
+  st.play={hist:[startId]};
+  $("player").classList.remove("hidden"); ttsUpdateBtn(); showPlay();
 }
 function showPlay(){
   const id=st.play.hist[st.play.hist.length-1]; const p=st.passages[id]; const tm=titleMap();
@@ -1036,6 +1093,7 @@ function showPlay(){
   }
   if (!linksOf(text).length) { const e=document.createElement("div"); e.style.cssText="margin-top:18px;font-weight:600;color:#6b7280"; e.textContent="— THE END —"; box.appendChild(e); }
   $("pBack").disabled = st.play.hist.length<2;
+  if(!$("player").classList.contains("hidden")){ $("player").querySelector(".pbox").scrollTop=0; if(tts.on) ttsReadCurrent(); else ttsStop(); }
 }
 
 /* ============================ teacher panel ============================ */
@@ -1182,14 +1240,20 @@ function exportHtml(){
 <style>body{margin:0;background:#f4f1ea;font-family:Georgia,serif;color:#1f2328}main{max-width:680px;margin:6vh auto;background:#fffdf8;padding:32px 34px;border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.08)}
 h1{font-size:15px;font-family:system-ui,sans-serif;color:#6b7280;margin:0 0 18px;font-weight:600}h2{margin:0 0 14px}#t{font-size:19px;line-height:1.65;white-space:pre-wrap}#t img{max-width:100%;border-radius:10px;display:block;margin:8px 0}
 .l{background:none;border:0;padding:0;font:inherit;color:#2f5d8a;text-decoration:underline;cursor:pointer}.l.b{color:#b42318;text-decoration:line-through;cursor:default}
-nav{margin-top:24px;border-top:1px solid #ddd;padding-top:12px;font-family:system-ui,sans-serif}nav button{font:inherit;border:1px solid #ccc;background:#fff;border-radius:8px;padding:6px 12px;cursor:pointer;margin-right:6px}</style></head>
-<body><main><h1 id="st"></h1><h2 id="h"></h2><div id="t"></div><nav><button id="bk">← Back</button><button id="rs">↺ Restart</button></nav></main>
+nav{margin-top:24px;border-top:1px solid #ddd;padding-top:12px;font-family:system-ui,sans-serif}nav button{font:inherit;border:1px solid #ccc;background:#fff;border-radius:8px;padding:6px 12px;cursor:pointer;margin-right:6px}#ts.on{background:#2f5d8a;color:#fff;border-color:#2f5d8a}</style></head>
+<body><main><h1 id="st"></h1><h2 id="h"></h2><div id="t"></div><nav><button id="bk">← Back</button><button id="rs">↺ Restart</button><button id="ts">🔇 Read aloud</button></nav></main>
 <script>const S=${json};const RE=/\\[\\[(.+?)\\]\\]|\\{\\{img:([\\w-]+)\\}\\}/g;
 function pl(i){let k=i.lastIndexOf("->");if(k>=0)return{l:i.slice(0,k),t:i.slice(k+2).trim()};k=i.indexOf("<-");if(k>=0)return{l:i.slice(k+2),t:i.slice(0,k).trim()};k=i.lastIndexOf("|");if(k>=0)return{l:i.slice(0,k),t:i.slice(k+1).trim()};return{l:i,t:i.trim()}}
 const TM={};for(const[id,p]of Object.entries(S.passages))TM[p.title]=id;let H=[S.start||Object.keys(S.passages)[0]];
 function show(){const p=S.passages[H[H.length-1]];document.getElementById("h").textContent=p.title;const b=document.getElementById("t");b.innerHTML="";const tx=p.text||"";let last=0,m,n=0;RE.lastIndex=0;
 while((m=RE.exec(tx))){b.appendChild(document.createTextNode(tx.slice(last,m.index)));last=m.index+m[0].length;if(m[2]!==undefined){if(S.images[m[2]]){const im=document.createElement("img");im.src=S.images[m[2]];b.appendChild(im)}continue}n++;const L=pl(m[1]);const e=document.createElement("button");e.className="l";e.textContent=L.l;if(TM[L.t])e.onclick=()=>{H.push(TM[L.t]);show();scrollTo(0,0)};else e.classList.add("b");b.appendChild(e)}
-b.appendChild(document.createTextNode(tx.slice(last)));if(!n){const e=document.createElement("p");e.style.cssText="font-family:system-ui;color:#6b7280;font-weight:600";e.textContent="— THE END —";b.appendChild(e)}document.getElementById("bk").disabled=H.length<2}
+b.appendChild(document.createTextNode(tx.slice(last)));if(!n){const e=document.createElement("p");e.style.cssText="font-family:system-ui;color:#6b7280;font-weight:600";e.textContent="— THE END —";b.appendChild(e)}document.getElementById("bk").disabled=H.length<2;rd()}
+const SY=("speechSynthesis" in window)?speechSynthesis:null;let ON=false,RUN=0,VO=null;try{ON=localStorage.getItem("sw-tts")==="1"}catch(e){}
+function pv(){if(!SY)return;const v=SY.getVoices().filter(x=>/^en/i.test(x.lang));VO=v.find(x=>/GB/i.test(x.lang)&&/google|natural|online/i.test(x.name))||v.find(x=>/google|natural|online/i.test(x.name))||v.find(x=>/GB/i.test(x.lang))||v[0]||null}
+if(SY){pv();SY.onvoiceschanged=pv}
+function ub(){const b=document.getElementById("ts");if(!SY){b.style.display="none";return}b.classList.toggle("on",ON);b.textContent=ON?"🔊 Reading aloud":"🔇 Read aloud"}
+function rd(){RUN++;if(!SY)return;SY.cancel();if(!ON)return;const my=RUN;const b=document.getElementById("t");let tx=document.getElementById("h").textContent+". ";const ls=[];for(const n of b.childNodes){if(n.nodeType===3)tx+=n.textContent+" ";else if(n.tagName==="BUTTON"&&!n.classList.contains("b"))ls.push(n.textContent);else if(n.tagName==="P")tx+=" The end."}if(ls.length)tx+=(ls.length>1?" Your choices: ":" Your choice: ")+ls.map((l,k)=>(ls.length>1&&k===ls.length-1?"or, ":"")+l+".").join(" ");const q=(tx.replace(/\\s+/g," ").match(/[^.!?]+[.!?]+["']*|[^.!?]+$/g)||[]).map(x=>x.trim()).filter(Boolean);let i=0;const nx=()=>{if(my!==RUN||i>=q.length)return;const u=new SpeechSynthesisUtterance(q[i++]);u.lang=VO?VO.lang:"en-GB";if(VO)u.voice=VO;u.rate=0.9;u.onend=nx;u.onerror=nx;SY.speak(u)};setTimeout(nx,60)}
+document.getElementById("ts").onclick=()=>{ON=!ON;try{localStorage.setItem("sw-tts",ON?"1":"0")}catch(e){}ub();rd()};ub();
 document.getElementById("st").textContent=S.title||"";document.getElementById("bk").onclick=()=>{if(H.length>1){H.pop();show()}};document.getElementById("rs").onclick=()=>{H=[H[0]];show()};show();
 <\/script></body></html>`;
   download(fileBase()+".html", html, "text/html;charset=utf-8");
@@ -1233,9 +1297,10 @@ function wireUI(){
   $("edText").addEventListener("paste",e=>{ const it=[...(e.clipboardData?.items||[])].find(i=>i.type.startsWith("image/")); if(it){ e.preventDefault(); addImage(it.getAsFile()); } });
   $("edDelete").onclick=deletePassage;
   $("edPlay").onclick=async()=>{ const id=st.editing; await closeEditor(); openPlayer(id); };
-  document.addEventListener("keydown",e=>{ if(e.key==="Escape"){ if(!$("player").classList.contains("hidden")) $("player").classList.add("hidden"); else if(st.editing) closeEditor(); else if(document.body.classList.contains("projector")) document.body.classList.remove("projector"); } });
+  document.addEventListener("keydown",e=>{ if(e.key==="Escape"){ if(!$("player").classList.contains("hidden")) closePlayer(); else if(st.editing) closeEditor(); else if(document.body.classList.contains("projector")) document.body.classList.remove("projector"); } });
   // player
-  $("pClose").onclick=()=>$("player").classList.add("hidden");
+  $("pClose").onclick=closePlayer;
+  $("pTts").onclick=toggleTts;
   $("pBack").onclick=()=>{ if(st.play.hist.length>1){ st.play.hist.pop(); showPlay(); } };
   $("pRestart").onclick=()=>{ st.play.hist=[st.play.hist[0]]; showPlay(); };
   // teacher
