@@ -296,6 +296,14 @@ body.projector .card .t{font-size:16px}
         <div class="row" style="margin-top:10px"><button id="impJsonBtn">Restore backup…</button><input type="file" id="impJson" accept=".json" class="hidden"></div>
       </div>
       <div class="tsec">
+        <h3>Merge another story into this one</h3>
+        <div class="small">Copies all passages (and pictures) of the other story onto this map, to the right of what's here. If a passage name already exists, a number is added (Start → Start 2) and its links are updated.</div>
+        <div class="row" style="margin-top:8px"><select id="mergeSrc" class="grow"></select></div>
+        <div class="toggle" style="margin-top:8px"><input type="checkbox" id="mergeGroups" checked><label for="mergeGroups" style="margin:0;color:var(--ink)">Bring its groups and codes too (those students then join this story and can keep editing their passages)</label></div>
+        <div class="toggle" style="margin-top:6px"><input type="checkbox" id="mergeDelete"><label for="mergeDelete" style="margin:0;color:var(--ink)">Delete the other story afterwards</label></div>
+        <div class="row" style="margin-top:8px"><button id="mergeBtn" class="primary">Merge into this story</button></div>
+      </div>
+      <div class="tsec">
         <h3>Danger zone</h3>
         <button id="delStoryBtn" class="danger">Delete this story</button>
       </div>
@@ -1243,6 +1251,92 @@ function renderTeacherPanel(){
   $("tGroups").querySelectorAll("[data-qr]").forEach(b=>b.onclick=()=>SW_SHARE.show({title:st.meta.title||"StoryWeaver", sub:b.dataset.gname+" – scan to join, then type your first name", code:b.dataset.qr, toast}));
   $("tGroups").querySelectorAll("[data-link]").forEach(b=>b.onclick=()=>SW_SHARE.copyLink(b.dataset.link,toast));
   renderChecks();
+  renderMergeSrc();
+}
+function renderMergeSrc(){
+  const sel=$("mergeSrc"), keep=sel.value;
+  const ids=Object.keys(st.stories).filter(id=>id!==st.storyId).sort((a,b)=>(st.stories[b].meta?.created||0)-(st.stories[a].meta?.created||0));
+  sel.innerHTML = ids.length ? `<option value="">Choose a story…</option>`+ids.map(id=>`<option value="${esc(id)}">${esc(st.stories[id].meta?.title||"Untitled")} (${Object.keys(st.stories[id].passages||{}).length} passages)</option>`).join("") : `<option value="">(no other stories)</option>`;
+  if (ids.includes(keep)) sel.value=keep;
+  $("mergeBtn").disabled=!ids.length;
+}
+
+/* Rewrite every link whose target is in map (old title -> new title), in one pass */
+function remapLinks(text, map){
+  return (text||"").replace(LINK_RE, (full, inner) => {
+    const l=parseLink(inner); const nt=map[l.target]; if (nt===undefined) return full;
+    if (l.form==="arrow") return `[[${l.label}->${nt}]]`;
+    if (l.form==="rev") return `[[${nt}<-${l.label}]]`;
+    if (l.form==="pipe") return `[[${l.label}|${nt}]]`;
+    return `[[${l.label}|${nt}]]`; // simple link: keep the words students see
+  });
+}
+function mergeTitle(t, taken){
+  if (!taken.has(t)) return t;
+  for (let k=2;;k++){ const suf=` ${k}`; const c=t.slice(0,80-suf.length)+suf; if(!taken.has(c)) return c; }
+}
+function boxOf(passages){
+  const ps=Object.values(passages||{}); if(!ps.length) return null;
+  const xs=ps.map(p=>p.x||0), ys=ps.map(p=>p.y||0);
+  return {x0:Math.min(...xs), y0:Math.min(...ys), x1:Math.max(...xs)+170, y1:Math.max(...ys)+96};
+}
+
+async function mergeStory(){
+  const srcId=$("mergeSrc").value; if(!srcId){ toast("Choose the story to merge in."); return; }
+  const tgt=st.storyId; if(!tgt || srcId===tgt) return;
+  let src; try { src = await store.get(`stories/${srcId}`); } catch(e){ src=st.stories[srcId]; }
+  if (!src){ toast("Could not load that story."); return; }
+  const withGroups=$("mergeGroups").checked, del=$("mergeDelete").checked;
+  const srcTitle=src.meta?.title||"Untitled";
+  const srcPassages=src.passages||{}, srcGroups=src.groups||{}, srcImages=src.images||{};
+  const n=Object.keys(srcPassages).length;
+  const srcCodes=Object.entries(st.codes||{}).filter(([,c])=>c.story===srcId);
+  const msg = `Merge "${srcTitle}" (${n} passages) into "${st.meta.title}"?\n\n`
+    + (withGroups ? `• Its ${Object.keys(srcGroups).length} group(s) and ${srcCodes.length} code(s) move to this story. Students in those groups need to reload the page.\n` : `• Its passages become teacher passages here.\n`)
+    + (del ? `• "${srcTitle}" is then DELETED${withGroups?"":" (and its codes stop working)"}. Download a backup of it first if you're unsure.` : `• "${srcTitle}" stays as it is.`);
+  if (!confirm(msg)) return;
+
+  const P=`stories/${tgt}`; const upd={};
+  // groups
+  const gmap={}; const usedNames=new Set(Object.values(st.groups).map(g=>g.name)); let gi=Object.keys(st.groups).length; const usedColors=new Set(Object.values(st.groups).map(g=>g.color));
+  if (withGroups) for (const [g,v] of Object.entries(srcGroups)){
+    const ng="g"+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
+    let name=v.name||"Group"; if (usedNames.has(name)) name=`${name} (${srcTitle})`.slice(0,60); usedNames.add(name);
+    let color=v.color; if (!color || usedColors.has(color)) color=COLORS.find(c=>!usedColors.has(c)) || COLORS[gi++%COLORS.length]; usedColors.add(color);
+    gmap[g]=ng; upd[`${P}/groups/${ng}`]={name, color};
+  }
+  const grp = g => (withGroups && gmap[g]) ? gmap[g] : TEACHER_GROUP;
+  if (withGroups) for (const [k,c] of srcCodes) upd[`codes/${k}`]={story:tgt, group:grp(c.group)};
+  // titles
+  const taken=new Set(Object.values(st.passages).map(p=>p.title)); const tmap={};
+  for (const p of Object.values(srcPassages)){ const nt=mergeTitle(p.title, taken); taken.add(nt); if(nt!==p.title) tmap[p.title]=nt; }
+  // images
+  const imap={};
+  for (const [k,im] of Object.entries(srcImages)){
+    const nk = st.images[k] ? "i"+Date.now().toString(36)+Math.random().toString(36).slice(2,6) : k;
+    imap[k]=nk; upd[`${P}/images/${nk}`]={...im, group:grp(im.group)};
+  }
+  // position: to the right of the current map, tops aligned
+  const tb=boxOf(st.passages), sb=boxOf(srcPassages);
+  const dx = tb&&sb ? tb.x1+240-sb.x0 : 0, dy = tb&&sb ? tb.y0-sb.y0 : 0;
+  let firstNew=null; const startOld=src.meta?.start;
+  for (const [id,p] of Object.entries(srcPassages)){
+    let text=remapLinks(p.text, tmap).replace(IMG_RE,(f,i)=>imap[i]?`{{img:${imap[i]}}}`:f);
+    const nid = st.passages[id] ? pid() : id;
+    if (id===startOld || !firstNew) firstNew=nid;
+    upd[`${P}/passages/${nid}`]={...p, title:tmap[p.title]||p.title, text, group:grp(p.group), x:(p.x||0)+dx, y:(p.y||0)+dy};
+  }
+  if (del){
+    upd[`stories/${srcId}`]=null;
+    if (!withGroups) for (const [k] of srcCodes) upd[`codes/${k}`]=null;
+  }
+  try {
+    await store.update(upd);
+    await refreshCodes();
+    const startTitle = startOld && srcPassages[startOld] ? (tmap[srcPassages[startOld].title]||srcPassages[startOld].title) : null;
+    toast(`Merged ${n} passage${n===1?"":"s"}.` + (startTitle ? ` Link to “${startTitle}” to connect it.` : ""));
+    if (firstNew) setTimeout(()=>centerOn(firstNew), 300);
+  } catch(e){ console.error(e); toast("Could not merge the stories."); }
 }
 
 function storyChecks(){
@@ -1439,6 +1533,7 @@ function wireUI(){
   $("impJsonBtn").onclick=()=>$("impJson").click();
   $("impJson").onchange=e=>{ if(e.target.files[0]) importJson(e.target.files[0]); e.target.value=""; };
   $("delStoryBtn").onclick=deleteStory;
+  $("mergeBtn").onclick=mergeStory;
   $("tSignOut").onclick=()=>$("leaveBtn").click();
   window.addEventListener("pagehide",()=>{ if(st.editing && st.editingEditable){ const t=$("edText").value; if(st.passages[st.editing] && t!==st.passages[st.editing].text) saveText.flush(st.editing,t); } });
   // refresh lock display every 10s (stale locks expire)

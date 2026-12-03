@@ -319,6 +319,16 @@ body.projector #promptBar{font-size:26px}
         <div class="row" style="margin-top:10px"><button id="impJsonBtn">Restore backup…</button><input type="file" id="impJson" accept=".json" class="hidden"></div>
       </div>
       <div class="tsec">
+        <h3>Merge another board into this one</h3>
+        <div class="small">Copies the other board's stickies, mind maps, shapes and areas into this board. Lines between stickies stay connected.</div>
+        <div class="row" style="margin-top:8px"><select id="mergeSrc" class="grow"></select></div>
+        <div class="toggle" style="margin-top:8px"><input type="radio" name="mergeHow" id="mergePages" checked><label for="mergePages">Add its pages after this board's pages</label></div>
+        <div class="toggle"><input type="radio" name="mergeHow" id="mergeHere"><label for="mergeHere">Put everything onto the page I'm on now (next to what's there)</label></div>
+        <div class="toggle" style="margin-top:6px"><input type="checkbox" id="mergeCodes" checked><label for="mergeCodes">Its join code opens this board from now on (students keep their stickies)</label></div>
+        <div class="toggle"><input type="checkbox" id="mergeDelete"><label for="mergeDelete">Delete the other board afterwards</label></div>
+        <div class="row" style="margin-top:8px"><button id="mergeBtn" class="primary">Merge into this board</button></div>
+      </div>
+      <div class="tsec">
         <h3>Danger zone</h3>
         <div class="row" style="flex-wrap:wrap"><button id="clearNotesBtn" class="danger">Remove all stickies on this page</button><button id="delBoardBtn" class="danger">Delete this board</button></div>
       </div>
@@ -1173,6 +1183,73 @@ function renderTeacherPanel(){
   { const c=codeOfBoard()[0]; $("tLink").textContent = c ? SW_SHARE.link(c) : ""; $("tQr").disabled=$("tCopyLink").disabled=!c; }
   $("tOpen").checked=st.meta.open===true; $("tNames").checked=st.meta.showNames!==false; $("tLinks").checked=st.meta.links!==false;
   $("tShapes").checked=st.meta.shapes===true; $("tImages").checked=st.meta.images===true;
+  renderMergeSrc();
+}
+function renderMergeSrc(){
+  const sel=$("mergeSrc"), keep=sel.value;
+  const ids=Object.keys(st.boards).filter(id=>id!==st.boardId).sort((a,b)=>(st.boards[b].meta?.created||0)-(st.boards[a].meta?.created||0));
+  const cnt=b=>Object.values(b.pages||{}).reduce((a,p)=>a+Object.keys(p.notes||{}).length,0);
+  sel.innerHTML = ids.length ? `<option value="">Choose a board…</option>`+ids.map(id=>`<option value="${esc(id)}">${esc(st.boards[id].meta?.title||"Untitled")} (${Object.keys(st.boards[id].pages||{}).length} pages, ${cnt(st.boards[id])} items)</option>`).join("") : `<option value="">(no other boards)</option>`;
+  if (ids.includes(keep)) sel.value=keep;
+  $("mergeBtn").disabled=!ids.length;
+}
+/* Copy one page's notes and zones with fresh ids, shifted by dx/dy; lines between notes are kept */
+function copyPageItems(p, dx, dy){
+  const nmap={}; for (const id of Object.keys(p.notes||{})) nmap[id]=rid(id.startsWith("h")?"h":"n");
+  const notes={}, zones={};
+  for (const [id,n] of Object.entries(p.notes||{})){
+    const c={...n, x:(n.x||0)+dx, y:(n.y||0)+dy};
+    if (n.links){ const l={}; for (const t of Object.keys(n.links)) if(nmap[t]) l[nmap[t]]=true; if(Object.keys(l).length) c.links=l; else delete c.links; }
+    notes[nmap[id]]=c;
+  }
+  for (const z of Object.values(p.zones||{})) zones[rid("z")]={...z, x:(z.x||0)+dx, y:(z.y||0)+dy};
+  return {notes, zones};
+}
+function boxOfPage(p){
+  const r=[];
+  for (const n of Object.values(p?.notes||{})){ const k=n.kind||"note"; const w=n.w|| (k==="hub"?240:190), h=n.h||(k==="hub"?90:120); r.push([n.x||0,n.y||0,(n.x||0)+Math.max(w,0),(n.y||0)+Math.max(h,0)]); }
+  for (const z of Object.values(p?.zones||{})) r.push([z.x||0,z.y||0,(z.x||0)+(z.w||0),(z.y||0)+(z.h||0)]);
+  if (!r.length) return null;
+  return {x0:Math.min(...r.map(a=>a[0])), y0:Math.min(...r.map(a=>a[1])), x1:Math.max(...r.map(a=>a[2])), y1:Math.max(...r.map(a=>a[3]))};
+}
+async function mergeBoard(){
+  const srcId=$("mergeSrc").value; if(!srcId){ toast("Choose the board to merge in."); return; }
+  const tgt=st.boardId; if(!tgt || srcId===tgt) return;
+  let src; try { src=await store.get(`boards/${srcId}`); } catch(e){ src=st.boards[srcId]; }
+  if (!src){ toast("Could not load that board."); return; }
+  const here=$("mergeHere").checked, moveCodes=$("mergeCodes").checked, del=$("mergeDelete").checked;
+  const srcTitle=src.meta?.title||"Untitled";
+  const srcPages=Object.entries(src.pages||{}).sort((a,b)=>(a[1].order||0)-(b[1].order||0));
+  const srcCodes=Object.entries(st.codes||{}).filter(([,b])=>b===srcId).map(([k])=>k);
+  const items=srcPages.reduce((a,[,p])=>a+Object.keys(p.notes||{}).length,0);
+  if (here && !st.pageId){ toast("Open a page first."); return; }
+  const msg=`Merge "${srcTitle}" (${srcPages.length} pages, ${items} items) into "${st.meta.title}"?\n\n`
+    + (here ? `• Everything goes onto the page you're on now, next to what's there.\n` : `• Its pages are added after this board's pages.\n`)
+    + (moveCodes && srcCodes.length ? `• Its code ${srcCodes.join(", ")} opens this board from now on. Students need to reload the page.\n` : "")
+    + (del ? `• "${srcTitle}" is then DELETED${moveCodes?"":" and its code stops working"}. Download a backup of it first if you're unsure.` : `• "${srcTitle}" stays as it is.`);
+  if (!confirm(msg)) return;
+  const upd={};
+  if (here){
+    // place each source page in its own block, left to right, after what's on this page
+    const tb=boxOfPage(st.pages[st.pageId]||{notes:st.notes,zones:st.zones}); let x=tb ? tb.x1+160 : 0; const y=tb ? tb.y0 : 0;
+    for (const [,p] of srcPages){
+      const sb=boxOfPage(p); if(!sb) continue;
+      const {notes,zones}=copyPageItems(p, x-sb.x0, y-sb.y0);
+      for (const [k,v] of Object.entries(notes)) upd[PB(`notes/${k}`)]=v;
+      for (const [k,v] of Object.entries(zones)) upd[PB(`zones/${k}`)]=v;
+      x += (sb.x1-sb.x0)+160;
+    }
+  } else {
+    let order=Math.max(0,...Object.values(st.pages).map(p=>p.order||0));
+    for (const [,p] of srcPages){
+      const {notes,zones}=copyPageItems(p,0,0);
+      upd[B(`pages/${rid("p")}`)]={...p, notes, zones, order:++order};
+    }
+  }
+  if (moveCodes) for (const k of srcCodes) upd[`boardCodes/${k}`]=tgt;
+  if (del){ upd[`boards/${srcId}`]=null; if(!moveCodes) for (const k of srcCodes) upd[`boardCodes/${k}`]=null; }
+  try { await store.update(upd); await refreshCodes(); st.fittedOnce=false; toast(`Merged ${items} item${items===1?"":"s"} from “${srcTitle}”.`); }
+  catch(e){ console.error(e); toast("Could not merge the boards."); }
 }
 function pageData(template,prompt){
   const t=TEMPLATES[template]||TEMPLATES.blank;
@@ -1330,6 +1407,7 @@ function wireUI(){
   $("impJsonBtn").onclick=()=>$("impJson").click();
   $("impJson").onchange=e=>{ if(e.target.files[0]) importJson(e.target.files[0]); e.target.value=""; };
   $("clearNotesBtn").onclick=clearNotes; $("delBoardBtn").onclick=deleteBoard;
+  $("mergeBtn").onclick=mergeBoard;
   $("tSignOut").onclick=()=>$("leaveBtn").click();
   document.addEventListener("pointerdown",e=>{ if(!e.target.closest("#shapesMenu")&&!e.target.closest("#shapesBtn")) hideMenu(); });
   document.addEventListener("keydown",e=>{
