@@ -68,7 +68,7 @@ label{font-size:13px;color:var(--muted);display:block;margin:10px 0 4px}
 .side{position:fixed;top:52px;right:0;bottom:0;width:min(440px,100vw);background:var(--panel);border-left:1px solid var(--line);z-index:25;display:flex;flex-direction:column;box-shadow:-8px 0 24px rgba(0,0,0,.05)}
 .side header{padding:12px 14px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px}
 .side header h2{margin:0;font-size:16px;flex:1}
-.side .body{padding:12px 14px;overflow:auto;flex:1}
+.side .body{padding:12px 14px;overflow-y:auto;overflow-x:hidden;flex:1}
 .side footer{padding:10px 14px;border-top:1px solid var(--line);display:flex;gap:8px;flex-wrap:wrap}
 #edText{min-height:240px}
 .hint{background:#f6f8fb;border:1px solid #e3e8ef;border-radius:8px;padding:8px 10px;font-size:13px;margin-top:10px;line-height:1.5}
@@ -76,6 +76,16 @@ label{font-size:13px;color:var(--muted);display:block;margin:10px 0 4px}
 .readonly-text{white-space:pre-wrap;line-height:1.5;background:#faf9f6;border:1px solid var(--line);border-radius:8px;padding:10px;min-height:120px}
 .warn{background:#fff4d6;border:1px solid #f1dc9c;border-radius:8px;padding:8px 10px;font-size:13px;margin-top:8px}
 .linklist{font-size:13px;margin-top:8px}
+#edCheck{margin-top:10px;border:1px solid #d6e4d9;background:#f5faf6;border-radius:8px;padding:8px 10px;font-size:14px}
+#edCheck .ckhead{display:flex;align-items:center;gap:8px;margin-bottom:4px}
+#edCheck .ckhead b{flex:1}
+#edCheck .ckitem{border-top:1px solid #e1ece4;padding:7px 0}
+#edCheck .ckitem:first-of-type{border-top:0}
+#edCheck .bad{background:#ffe1dc;border-radius:4px;padding:0 3px;font-weight:600}
+#edCheck .ckmsg{color:var(--muted);font-size:13px;margin:2px 0 4px}
+#edCheck .fix{padding:3px 9px;font-size:13px;margin:2px 4px 2px 0;border-color:#9cc7a8;background:#fff}
+#edCheck .ckfoot{font-size:12px;color:var(--muted);margin-top:6px}
+#edCheck .ckfoot a{color:var(--muted)}
 .linklist .broken{color:var(--danger)}
 
 /* Teacher */
@@ -215,15 +225,16 @@ body.projector .card .t{font-size:16px}
     <div id="edLockedMsg" class="warn hidden"></div>
     <div id="edEditable">
       <label for="edTitle">Passage name</label>
-      <input id="edTitle" maxlength="80">
+      <input id="edTitle" maxlength="80" spellcheck="true" lang="en">
       <div id="edTitleErr" class="small" style="color:var(--danger)"></div>
       <div id="edGroupRow" class="hidden">
         <label for="edGroup">Belongs to</label>
         <select id="edGroup"></select>
       </div>
       <label for="edText">Story text</label>
-      <textarea id="edText" placeholder="Write what happens here…"></textarea>
-      <div class="row" style="margin-top:8px"><button id="addChoiceBtn">+ Add a choice</button><button id="addImgBtn">🖼 Add picture</button><input type="file" id="imgFile" accept="image/*" class="hidden"><span class="small" id="saveState"></span></div>
+      <textarea id="edText" placeholder="Write what happens here…" spellcheck="true" lang="en" autocorrect="on"></textarea>
+      <div class="row" style="margin-top:8px;flex-wrap:wrap"><button id="addChoiceBtn">+ Add a choice</button><button id="addImgBtn">🖼 Add picture</button><button id="checkBtn" class="hidden">✓ Check my writing</button><input type="file" id="imgFile" accept="image/*" class="hidden"><span class="small" id="saveState"></span></div>
+      <div id="edCheck" class="hidden"></div>
       <div class="hint">
         <b>Choices</b> are links in double brackets:<br>
         <code>[[Open the door->The Cellar]]</code><br>
@@ -261,6 +272,7 @@ body.projector .card .t{font-size:16px}
         <select id="tStart"></select>
         <div class="toggle" style="margin-top:10px"><input type="checkbox" id="tOpen"><label for="tOpen" style="margin:0;color:var(--ink)">Students can write (uncheck to pause)</label></div>
         <div class="toggle" style="margin-top:6px"><input type="checkbox" id="tTts"><label for="tTts" style="margin:0;color:var(--ink)">🔊 Read-aloud button in Play mode</label></div>
+        <div class="toggle" style="margin-top:8px"><input type="checkbox" id="tGrammar"><label for="tGrammar" style="margin:0;color:var(--ink)">Students can use “Check my writing” (sends the passage to LanguageTool)</label></div>
       </div>
       <div class="tsec">
         <h3>Groups and codes</h3>
@@ -657,6 +669,7 @@ function render(){
   } else chip.classList.add("hidden");
   $("closedBanner").classList.toggle("hidden", st.mode==="teacher" || st.meta.open===true || !st.storyId);
   $("newPassageBtn").disabled = !canWrite() || !st.storyId;
+  updateCheckBtn();
   ttsUpdateBtn();
   renderLegend();
   renderCards();
@@ -896,6 +909,7 @@ async function openEditor(id){
   $("edReadonly").classList.toggle("hidden", editable);
   $("edDelete").classList.toggle("hidden", !editable || st.meta.start===id);
   $("edGroupRow").classList.toggle("hidden", st.mode!=="teacher");
+  clearCheck(); updateCheckBtn();
   if (st.mode==="teacher"){
     $("edGroup").innerHTML = `<option value="${TEACHER_GROUP}">Teacher</option>` + Object.entries(st.groups).map(([g,v])=>`<option value="${esc(g)}">${esc(v.name)}</option>`).join("");
     $("edGroup").value=p.group;
@@ -962,6 +976,95 @@ async function createMissingTargets(id){
   try { await store.update(upd); if(k) toast(`Created ${k} new passage${k>1?"s":""} for your choices.`); } catch(e){ toast("Could not create the new passages."); }
 }
 
+/* ===================== Check my writing (LanguageTool) ===================== */
+const LT_URL = "https://api.languagetool.org/v2/check";
+const checkState = { running:false, applying:false, matches:[], text:"" };
+function checkAllowed(){ return st.mode==="teacher" || st.meta.grammar===true; }
+function updateCheckBtn(){
+  const show = !!st.editing && st.editingEditable && checkAllowed();
+  $("checkBtn").classList.toggle("hidden", !show);
+  if (!show) clearCheck();
+}
+function clearCheck(){ checkState.matches=[]; checkState.text=""; checkState.running=false; const b=$("edCheck"); b.classList.add("hidden"); b.innerHTML=""; $("checkBtn").disabled=false; }
+function staleCheck(){ if (!checkState.matches.length) return; checkState.matches=[]; renderCheck("stale"); }
+/* Hide [[ ]], link targets and picture codes from the checker, keeping all positions the same */
+function maskForCheck(text){
+  const chars=text.split(""); const masked=[];
+  const mask=(a,b)=>{ for(let k=a;k<b;k++) if(chars[k]!=="\n") chars[k]=" "; masked.push([a,b]); };
+  let m; const re=/\[\[(.+?)\]\]|\{\{img:[\w-]+\}\}/g;
+  while((m=re.exec(text))){
+    const s0=m.index, e0=s0+m[0].length;
+    if (m[1]===undefined){ mask(s0,e0); continue; }
+    const L=parseLink(m[1]); const inner=s0+2; const li=m[1].indexOf(L.label);
+    const ls = li>=0 && L.form!=="simple" ? inner+li : inner, le = ls + L.label.length;
+    mask(s0,ls); mask(le,e0);
+  }
+  return { text: chars.join(""), masked };
+}
+const sleep = ms => new Promise(r=>setTimeout(r,ms));
+async function runCheck(){
+  if (checkState.running || !st.editing) return;
+  const text=$("edText").value;
+  if (!text.trim()){ toast("Write something first."); return; }
+  checkState.running=true; $("checkBtn").disabled=true;
+  const { text: sendText, masked } = maskForCheck(text);
+  const body = new URLSearchParams({ text: sendText, language: "en-GB", motherTongue: "de", disabledRules: "WHITESPACE_RULE,CONSECUTIVE_SPACES,EN_UNPAIRED_BRACKETS,SENTENCE_WHITESPACE" });
+  let data=null, lastErr="";
+  for (let attempt=0; attempt<5 && st.editing; attempt++){
+    renderCheck("busy", attempt ? lastErr : "");
+    try {
+      const r = await fetch(LT_URL, { method:"POST", body });
+      if (r.ok){ data = await r.json(); break; }
+      if (r.status===429 || r.status>=500){ lastErr="Lots of people are checking right now."; }
+      else { lastErr="The checker couldn't read this text."; break; }
+    } catch(e){ lastErr="The checker can't be reached right now."; }
+    const wait = 8000 + attempt*6000 + Math.random()*5000;
+    for (let t=Math.ceil(wait/1000); t>0 && st.editing; t--){ renderCheck("busy", `${lastErr} Trying again in ${t} s…`); await sleep(1000); }
+  }
+  checkState.running=false; $("checkBtn").disabled=false;
+  if (!st.editing) return;
+  if (!data){ renderCheck("error", lastErr || "The check didn't work. Try again in a minute."); return; }
+  if ($("edText").value !== text){ renderCheck("stale"); return; }
+  const hitsMask = (o,l)=> masked.some(([a,b])=> o < b && o+l > a);
+  checkState.text = text;
+  checkState.matches = (data.matches||[]).filter(m=>!hitsMask(m.offset,m.length) && m.length>0)
+    .map(m=>({ offset:m.offset, length:m.length, msg:m.shortMessage||m.message, long:m.message, fixes:(m.replacements||[]).slice(0,3).map(x=>x.value) }));
+  renderCheck("done");
+}
+function renderCheck(state, note){
+  const b=$("edCheck"); b.classList.remove("hidden");
+  const foot = `<div class="ckfoot">Checked by <a href="https://languagetool.org" target="_blank">LanguageTool</a>. The checker can be wrong and doesn't catch everything – read your text again yourself.</div>`;
+  if (state==="busy"){ b.innerHTML = `<div class="ckhead"><b>Checking…</b></div><div class="ckmsg">${esc(note||"")}</div>${foot}`; return; }
+  if (state==="error"){ b.innerHTML = `<div class="ckhead"><b>Check didn't work</b><button id="ckClose">✕</button></div><div class="ckmsg">${esc(note)}</div>${foot}`; }
+  else if (state==="stale"){ b.innerHTML = `<div class="ckhead"><b>You changed the text</b><button id="ckAgain">Check again</button><button id="ckClose">✕</button></div>`; }
+  else {
+    const t=checkState.text, ms=checkState.matches;
+    if (!ms.length) b.innerHTML = `<div class="ckhead"><b>No problems found ✓</b><button id="ckClose">✕</button></div>${foot}`;
+    else b.innerHTML = `<div class="ckhead"><b>${ms.length} thing${ms.length>1?"s":""} to check</b><button id="ckClose">✕</button></div>` +
+      ms.map((m,i)=>{
+        const bad=t.substr(m.offset,m.length);
+        const before=t.slice(Math.max(0,m.offset-25),m.offset).replace(/^\S*\s/,"…"), after=t.slice(m.offset+m.length, m.offset+m.length+25).replace(/\s\S*$/,"…");
+        return `<div class="ckitem"><div>${esc(before)}<span class="bad">${esc(bad)}</span>${esc(after)}</div><div class="ckmsg" title="${esc(m.long)}">${esc(m.msg||m.long)}</div>` +
+          (m.fixes.length ? m.fixes.map((f,j)=>`<button class="fix" data-i="${i}" data-j="${j}">${f===""?"(delete)":esc(f)}</button>`).join("") : "") +
+          `<button class="fix" data-ign="${i}" style="border-color:var(--line)">Ignore</button></div>`;
+      }).join("") + foot;
+  }
+  const c=$("ckClose"); if(c) c.onclick=clearCheck;
+  const a=$("ckAgain"); if(a) a.onclick=()=>runCheck();
+  b.querySelectorAll("[data-j]").forEach(btn=>btn.onclick=()=>applyFix(+btn.dataset.i, +btn.dataset.j));
+  b.querySelectorAll("[data-ign]").forEach(btn=>btn.onclick=()=>{ checkState.matches.splice(+btn.dataset.ign,1); renderCheck("done"); });
+}
+function applyFix(i,j){
+  const ta=$("edText"), m=checkState.matches[i]; if(!m) return;
+  if (ta.value !== checkState.text){ renderCheck("stale"); return; }
+  const rep=m.fixes[j]; const delta=rep.length-m.length;
+  const nv = ta.value.slice(0,m.offset) + rep + ta.value.slice(m.offset+m.length);
+  checkState.applying=true; ta.value=nv; ta.dispatchEvent(new Event("input",{bubbles:true})); checkState.applying=false;
+  checkState.text=nv; checkState.matches.splice(i,1);
+  checkState.matches.forEach(x=>{ if (x.offset>m.offset) x.offset+=delta; });
+  renderCheck("done");
+}
+
 async function closeEditor(silent){
   const id=st.editing; if(!id){ $("editor").classList.add("hidden"); return true; }
   if (st.editingEditable && !silent){
@@ -972,7 +1075,7 @@ async function closeEditor(silent){
     await createMissingTargets(id);
   }
   if (st.editingEditable) await releaseLock(id);
-  st.editing=null; st.editingEditable=false;
+  st.editing=null; st.editingEditable=false; clearCheck();
   $("editor").classList.add("hidden");
   renderCards();
   return true;
@@ -1113,6 +1216,7 @@ function renderTeacherPanel(){
   if (!has) return;
   if (document.activeElement!==$("tTitle")) $("tTitle").value = st.meta.title||"";
   $("tOpen").checked = st.meta.open===true;
+  $("tGrammar").checked = st.meta.grammar===true;
   $("tTts").checked = st.meta.tts===true;
   const opts = Object.entries(st.passages).sort((a,b)=>a[1].title.localeCompare(b[1].title));
   $("tStart").innerHTML = opts.map(([id,p])=>`<option value="${esc(id)}" ${st.meta.start===id?"selected":""}>${esc(p.title)}</option>`).join("");
@@ -1292,7 +1396,7 @@ function wireUI(){
   $("storyPicker").onchange=e=>selectTeacherStory(e.target.value);
   // editor
   $("edClose").onclick=()=>closeEditor();
-  $("edText").addEventListener("input",()=>{ saveText(st.editing,$("edText").value); $("saveState").textContent="…"; refreshEditor(); });
+  $("edText").addEventListener("input",e=>{ if(!checkState.applying) staleCheck(); saveText(st.editing,$("edText").value); $("saveState").textContent="…"; refreshEditor(); });
   $("edTitle").addEventListener("keydown",e=>{ if(e.key==="Enter"){ e.preventDefault(); commitTitle().then(ok=>{ if(ok) $("edTitleErr").textContent=""; }); } });
   $("edTitle").addEventListener("blur",()=>commitTitle());
   $("edGroup").onchange=async e=>{ try{ await store.set(`stories/${st.storyId}/passages/${st.editing}/group`, e.target.value); }catch(err){ toast("Could not change owner."); } };
@@ -1314,6 +1418,8 @@ function wireUI(){
   $("tStart").onchange=async e=>{ try{ await store.set(`stories/${st.storyId}/meta/start`, e.target.value); }catch(err){ toast("Could not save."); } };
   $("tTts").onchange=async e=>{ try{ await store.set(`stories/${st.storyId}/meta/tts`, e.target.checked); toast(e.target.checked?"Read-aloud button is on for this story":"Read-aloud button is off for this story"); }catch(err){ e.target.checked=!e.target.checked; toast("Could not save."); } };
   $("tOpen").onchange=async e=>{ try{ await store.set(`stories/${st.storyId}/meta/open`, e.target.checked); toast(e.target.checked?"Students can write now":"Writing paused"); }catch(err){ toast("Could not save."); } };
+  $("tGrammar").onchange=async e=>{ try{ await store.set(`stories/${st.storyId}/meta/grammar`, e.target.checked); toast(e.target.checked?"“Check my writing” is on":"“Check my writing” is off"); }catch(err){ toast("Could not save."); } };
+  $("checkBtn").onclick=()=>runCheck();
   $("newGroupBtn").onclick=addGroup;
   $("newGroupName").addEventListener("keydown",e=>{ if(e.key==="Enter") addGroup(); });
   $("printCodesBtn").onclick=printCodes;
