@@ -158,6 +158,7 @@ body.projector #promptBar{font-size:26px}
   body > *:not(#printSheet){display:none!important}
   #printSheet{display:block;font-family:system-ui,sans-serif;text-align:center}
   .pcard{display:inline-block;width:45%;margin:2%;border:2px dashed #999;border-radius:12px;padding:18px;page-break-inside:avoid}
+  .pcard svg{display:block;margin:8px auto}
   .pcard .pc{font-size:40px;font-weight:800;letter-spacing:.15em;font-family:monospace}
 }
 @media (max-width:760px){
@@ -299,6 +300,8 @@ body.projector #promptBar{font-size:26px}
         <h3>Board settings</h3>
         <label>Join code</label>
         <div class="row"><span class="code" id="tCode">–</span><div class="grow"></div><button id="tNewCode" title="Make a new code (old one stops working)">↻ New code</button><button id="tPrint">🖨 Print</button></div>
+        <div class="row" style="margin-top:6px"><button id="tQr" title="Show a QR code students can scan">▦ QR code</button><button id="tCopyLink" title="Copy a link that opens this board directly">🔗 Copy direct link</button></div>
+        <div class="small" id="tLink" style="margin-top:4px;word-break:break-all"></div>
         <label for="tTitle">Board title</label>
         <div class="row"><input id="tTitle" class="grow"><button id="tTitleSave">Save</button></div>
         <div class="toggle" style="margin-top:12px"><input type="checkbox" id="tOpen"><label for="tOpen">Students can add and change stickies</label></div>
@@ -327,6 +330,8 @@ body.projector #promptBar{font-size:26px}
 <div id="printSheet"></div>
 <div id="toast"></div>
 
+<script src="../qr.js"></script>
+<script src="../share.js"></script>
 <script type="module">
 /* Same Firebase project as StoryWeaver. Add ?demo to the address to try it
    without Firebase (data stays in this browser; open two tabs to see live sync). */
@@ -556,9 +561,15 @@ function studentMayWriteHere(){
   }
   wireUI();
   if (location.hash==="#teacher") showTeacherLogin(true);
-  if (store.isTeacher){ enterTeacher(); return; }
+  const linkCode=SW_SHARE.codeFromHash();
+  if (store.isTeacher){ SW_SHARE.clearHash(); enterTeacher(); return; }
   const saved=JSON.parse(lsGet("sb-student")||"null");
-  if (saved && saved.code){ $("codeInput").value=saved.code; $("nameInput").value=saved.name||""; if(location.hash!=="#teacher") await joinAsStudent(saved.code,saved.name,true); }
+  if (linkCode){
+    // Opened from a direct link / QR code: the code comes from the link.
+    $("codeInput").value=linkCode; $("nameInput").value=saved?.name||"";
+    $("joinSub").textContent="Joining board "+linkCode+" – type your first name.";
+    if (saved?.name) await joinAsStudent(linkCode,saved.name,false); else $("nameInput").focus();
+  } else if (saved && saved.code){ $("codeInput").value=saved.code; $("nameInput").value=saved.name||""; if(location.hash!=="#teacher") await joinAsStudent(saved.code,saved.name,true); }
 })();
 
 function showTeacherLogin(on){
@@ -575,6 +586,7 @@ async function joinAsStudent(code,name,silent){
     st.mode="student"; st.boardId=boardId; st.name=name; st.code=code;
     st.freePage=lsGet("sb-free-"+boardId);
     lsSet("sb-student",JSON.stringify({code,name}));
+    SW_SHARE.clearHash();
     enterBoard();
   } catch(e){ console.error(e); if(!silent) $("joinErr").textContent = e.message==="nocode" ? "That code doesn't exist. Check with your teacher." : "Could not join. Try again."; }
 }
@@ -1158,6 +1170,7 @@ function renderTeacherPanel(){
   // board
   if (document.activeElement!==$("tTitle")) $("tTitle").value=st.meta.title||"";
   $("tCode").textContent = codeOfBoard().join(" ") || "–";
+  { const c=codeOfBoard()[0]; $("tLink").textContent = c ? SW_SHARE.link(c) : ""; $("tQr").disabled=$("tCopyLink").disabled=!c; }
   $("tOpen").checked=st.meta.open===true; $("tNames").checked=st.meta.showNames!==false; $("tLinks").checked=st.meta.links!==false;
   $("tShapes").checked=st.meta.shapes===true; $("tImages").checked=st.meta.images===true;
 }
@@ -1237,8 +1250,8 @@ async function deleteBoard(){
 }
 function printCode(){
   const c=codeOfBoard()[0]; if(!c) return;
-  const url=location.origin+location.pathname;
-  $("printSheet").innerHTML = Array.from({length:4},()=>`<div class="pcard"><div style="font-weight:700">${esc(st.meta.title)}</div><div class="pc">${esc(c)}</div><div style="margin-top:8px">${esc(url)}</div></div>`).join("");
+  const url=SW_SHARE.link(c), qr=SW_SHARE.qrSvg(url,{px:150});
+  $("printSheet").innerHTML = Array.from({length:4},()=>`<div class="pcard"><div style="font-weight:700">${esc(st.meta.title)}</div>${qr}<div class="pc">${esc(c)}</div><div style="margin-top:8px;font-size:12px;word-break:break-all">${esc(url)}</div></div>`).join("");
   window.print();
 }
 function download(name,content,type){ const blob=new Blob([content],{type}); const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000); }
@@ -1309,6 +1322,8 @@ function wireUI(){
   $("tShapes").onchange=e=>setMeta("shapes",e.target.checked,e.target.checked?"Students can add shapes":"Shapes are off for students");
   $("tImages").onchange=e=>setMeta("images",e.target.checked,e.target.checked?"Students can add pictures and links":"Pictures and links are off for students");
   $("tNewCode").onclick=newCode; $("tPrint").onclick=printCode;
+  $("tQr").onclick=()=>{ const c=codeOfBoard()[0]; if(!c){ toast("This board has no code yet."); return; } SW_SHARE.show({title:st.meta.title||"StickyBoard", sub:"Scan to join – then type your first name", code:c, toast}); };
+  $("tCopyLink").onclick=()=>{ const c=codeOfBoard()[0]; if(c) SW_SHARE.copyLink(c,toast); };
   $("newZoneBtn").onclick=()=>addZone("rect"); $("newZoneCirc").onclick=()=>addZone("ellipse");
   $("newZoneName").addEventListener("keydown",e=>{ if(e.key==="Enter") addZone("rect"); });
   $("expCsv").onclick=exportCsv; $("expJson").onclick=exportJson;
