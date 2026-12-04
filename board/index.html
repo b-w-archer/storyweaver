@@ -78,6 +78,12 @@ label{font-size:13px;color:var(--muted);display:block;margin:10px 0 4px}
 .item{position:absolute;user-select:none;cursor:pointer;touch-action:none}
 .item.mine{cursor:grab}
 .item.selected{outline:3px solid var(--accent);outline-offset:3px}
+.item.multi{outline:3px dashed var(--accent);outline-offset:3px}
+.item{-webkit-touch-callout:none}
+.item.k-arrow.multi{outline-offset:-6px}
+#multiBar{position:fixed;left:50%;transform:translateX(-50%);width:max-content;bottom:74px;z-index:23;background:#fff;border:1px solid var(--line);border-radius:12px;padding:6px 8px;display:flex;gap:6px;align-items:center;box-shadow:0 6px 18px rgba(0,0,0,.15);flex-wrap:wrap;max-width:96vw}
+#multiBar .cnt{font-weight:700;padding:0 4px}
+body.projector #multiBar{display:none!important}
 .item.connect-from{outline:3px dashed #c2410c;outline-offset:3px}
 .item.dragging{z-index:10}
 .k-note{width:190px;min-height:110px;border-radius:4px;padding:10px 11px 26px;box-shadow:0 1px 2px rgba(0,0,0,.12),0 4px 10px rgba(0,0,0,.07)}
@@ -247,6 +253,7 @@ body.projector #promptBar{font-size:26px}
   </div>
 </div>
 <div id="tool" class="hidden"></div>
+<div id="multiBar" class="hidden"></div>
 <div id="zoom" class="hidden">
   <button id="zIn" title="Zoom in">+</button>
   <button id="zOut" title="Zoom out">−</button>
@@ -317,6 +324,13 @@ body.projector #promptBar{font-size:26px}
           <button id="expJson">Backup (.json)</button>
         </div>
         <div class="row" style="margin-top:10px"><button id="impJsonBtn">Restore backup…</button><input type="file" id="impJson" accept=".json" class="hidden"></div>
+      </div>
+      <div class="tsec">
+        <h3>Make a copy of this board</h3>
+        <div class="small">For example for a parallel class. The copy gets its own code and starts closed for students.</div>
+        <div class="row" style="margin-top:8px"><input id="copyTitle" class="grow" placeholder="Title of the copy"></div>
+        <div class="toggle"><input type="checkbox" id="copyNotes" checked><label for="copyNotes">Copy the stickies too (untick for empty pages with the same questions and areas)</label></div>
+        <div class="row" style="margin-top:8px"><button id="copyBoardBtn" class="primary">⧉ Make copy</button></div>
       </div>
       <div class="tsec">
         <h3>Merge another board into this one</h3>
@@ -540,7 +554,7 @@ let store=null;
 const st = {
   mode:"student", boardId:null, name:"", code:null,
   meta:{}, pages:{}, pageId:null, zones:{}, notes:{}, boards:{}, codes:{},
-  selected:null, editing:null, connectFrom:null, freePage:null,
+  selected:null, editing:null, connectFrom:null, freePage:null, multi:new Set(), gdrag:null,
   view:{x:40,y:40,z:1}, fittedOnce:false, cols:false
 };
 const isTeacher = () => st.mode==="teacher";
@@ -628,7 +642,7 @@ function renderBoardPicker(){
   $("boardPicker").innerHTML = ids.map(id=>`<option value="${esc(id)}" ${id===st.boardId?"selected":""}>${esc(st.boards[id].meta?.title||"Untitled")}</option>`).join("") || "<option>(no boards yet)</option>";
 }
 function selectTeacherBoard(id){
-  st.boardId=id; st.pageId=null; lsSet("sb-teacher-board",id); st.fittedOnce=false; st.selected=st.editing=null;
+  st.boardId=id; st.pageId=null; lsSet("sb-teacher-board",id); st.fittedOnce=false; st.selected=st.editing=null; st.multi.clear();
   if (st.boardSub) st.boardSub();
   st.boardSub = store.sub("boards/"+id, v=>{ if(v) applyBoard(v); });
 }
@@ -649,7 +663,7 @@ function applyBoard(v){
   if (want!==st.pageId){
     if (st.editing){ const n=st.notes[st.editing]; if(n) saveText.flush(st.editing,n.text||"",st.pageId); st.editing=null; }
     st.selected=null; if(st.connectFrom) cancelConnect(true);
-    st.pageId=want; st.fittedOnce=false;
+    st.pageId=want; st.fittedOnce=false; st.multi.clear();
     if (isTeacher() && want && st.meta.teacherPage!==want) store.set(B("meta/teacherPage"),want).catch(()=>{});
   }
   const pg=page();
@@ -680,7 +694,7 @@ function render(){
   $("shapesBtn").classList.toggle("hidden", !canShapes());
   renderPromptNav();
   $("bgG").innerHTML = drawBackground(page().template, page().labels||{});
-  renderZones(); renderItems(); renderLines(); renderTool();
+  renderZones(); renderItems(); renderLines(); renderTool(); renderMulti();
   if (st.cols) renderCols();
   if (!$("tpanel").classList.contains("hidden")) renderTeacherPanel();
 }
@@ -725,7 +739,10 @@ function renderZones(){
   }
   box.querySelectorAll(".zone").forEach(el=>{ if(!seen.has(el.dataset.id)) el.remove(); });
 }
-function live(id,n){ return (st.drag && st.drag.id===id) ? {...n,...st.drag} : n; }
+function live(id,n){
+  if (st.gdrag && st.multi.has(id)) return {...n, x:(n.x||0)+st.gdrag.dx, y:(n.y||0)+st.gdrag.dy};
+  return (st.drag && st.drag.id===id) ? {...n,...st.drag} : n;
+}
 function renderItems(){
   const box=$("items"); const seen=new Set();
   const order=k=>({arrow:0,rect:0,ellipse:0,text:1,note:2,hub:3}[k]??2);
@@ -740,7 +757,7 @@ function renderItems(){
     { const want = prevEl ? prevEl.nextElementSibling : box.firstElementChild; if (want!==el) box.insertBefore(el, want); prevEl=el; } // stacking order without re-inserting (keeps focus)
     const n=live(id,n0);
     const mine=canEdit(n0), sel=st.selected===id;
-    el.classList.toggle("mine",mine); el.classList.toggle("selected",sel && kind!=="arrow");
+    el.classList.toggle("mine",mine); el.classList.toggle("selected",sel && kind!=="arrow"); el.classList.toggle("multi",st.multi.has(id));
     el.classList.toggle("connect-from",st.connectFrom===id); el.classList.toggle("dragging",!!(st.drag&&st.drag.id===id));
     if (kind==="arrow"){
       const w=n.w??200, h=n.h??0, L=Math.min(n.x,n.x+w)-12, T=Math.min(n.y,n.y+h)-12;
@@ -826,6 +843,7 @@ function renderTool(){
     if ((kind==="note"||kind==="hub") && canMedia()) h += `<button data-act="image" title="${n.img?"Remove picture":"Add picture"}">${n.img?"🖼✕":"🖼"}</button><button data-act="url" title="Web link">🌐</button>`;
   }
   if (kind!=="arrow" && kind!=="text" && canWrite()) h += `<button data-act="branch" title="New sticky connected to this one">＋ Branch</button>`;
+  if (mine && canWrite() && (kind==="note"||kind==="hub"||canShapes())) h += `<button data-act="dup" title="Duplicate">⧉</button>`;
   if (mine) h += `<button data-act="delete" title="Delete">🗑</button>`;
   if (!h){ t.classList.add("hidden"); return; }
   t.innerHTML=h; t.classList.remove("hidden");
@@ -847,6 +865,13 @@ async function toolAction(act,id){
   const n=st.notes[id]; if(!n) return;
   if (act==="edit") startEdit(id);
   else if (act==="delete"){ if (((n.text||"").trim()||n.img) && !confirm("Delete this?")) return; await deleteItem(id); }
+  else if (act==="dup"){
+    await finishEdit();
+    const c=JSON.parse(JSON.stringify(st.notes[id])); const nid=rid("n");
+    c.x=(c.x||0)+30; c.y=(c.y||0)+30; c.at=Date.now(); // lines to the same neighbours are kept
+    try { await store.set(PB(`notes/${nid}`),c); st.notes[nid]=c; st.selected=nid; render(); toast("Copy made"); }
+    catch(e){ console.error(e); toast("Could not copy that."); }
+  }
   else if (act==="connect"){ await finishEdit(); st.connectFrom=id; $("connectBanner").classList.remove("hidden"); $("map").classList.add("connecting"); render(); }
   else if (act==="branch"){
     await finishEdit();
@@ -933,7 +958,7 @@ function wireMap(){
     hideMenu();
     if (st.connectFrom) cancelConnect();
     if (st.editing) finishEdit();
-    if (st.selected){ st.selected=null; render(); }
+    if (st.selected || st.multi.size){ st.selected=null; st.multi.clear(); render(); }
     st.pan={sx:e.clientX,sy:e.clientY,vx:st.view.x,vy:st.view.y}; map.classList.add("panning"); map.setPointerCapture(e.pointerId);
   });
   map.addEventListener("pointermove",e=>{ if(!st.pan||st.pinch) return; st.view.x=st.pan.vx+(e.clientX-st.pan.sx); st.view.y=st.pan.vy+(e.clientY-st.pan.sy); applyView(); });
@@ -950,19 +975,26 @@ function wireMap(){
 
 /* ============================ items ============================ */
 function attachItemEvents(el){
+  el.addEventListener("contextmenu",e=>{ if(!e.target.closest("textarea,input,a")) e.preventDefault(); });
   el.addEventListener("pointerdown",e=>{
     if (e.button!==0) return;
     if (e.target.closest("a.nlink")){ e.stopPropagation(); return; }
     e.stopPropagation(); hideMenu();
     const id=el.dataset.id, n=st.notes[id]; if(!n) return;
+    if ((e.ctrlKey||e.metaKey||e.shiftKey) && !st.connectFrom){ e.preventDefault(); toggleMulti(id); return; }
     const w=screenToWorld(e.clientX,e.clientY);
     const resize=!!e.target.closest(".rz");
-    st.press={id,sx:e.clientX,sy:e.clientY,ox:w.x-n.x,oy:w.y-n.y,moved:false,can:canEdit(n),resize};
+    const group=!resize && st.multi.size>1 && st.multi.has(id);
+    st.press={id,sx:e.clientX,sy:e.clientY,ox:w.x-n.x,oy:w.y-n.y,moved:false,can:canEdit(n),resize,group,wx:w.x,wy:w.y};
+    // long press (touch or mouse, ~0.5 s without moving) = add to / remove from the selection
+    const pr0=st.press;
+    if (!resize && !st.connectFrom && st.editing!==id) pr0.lp=setTimeout(()=>{ if(st.press===pr0 && !pr0.moved){ pr0.long=true; if(navigator.vibrate) try{navigator.vibrate(30);}catch(_){} toggleMulti(id); } },500);
     try { e.target.setPointerCapture(e.pointerId); } catch(err){}
   });
   el.addEventListener("pointermove",e=>{
     if (st.pinch) return; const pr=st.press; if(!pr||pr.id!==el.dataset.id) return;
     if (!pr.moved && Math.hypot(e.clientX-pr.sx,e.clientY-pr.sy)<5) return;
+    clearTimeout(pr.lp); if (pr.long) return;
     if (!pr.can || st.connectFrom){
       if (!pr.moved){ pr.moved=true; pr.vx=st.view.x; pr.vy=st.view.y; const n=st.notes[pr.id];
         if (!st.connectFrom && n && !isMine(n)) toast("You can only move your own stickies."); }
@@ -970,6 +1002,7 @@ function attachItemEvents(el){
     }
     if (!pr.moved){ pr.moved=true; $("tool").classList.add("hidden"); }
     const n=st.notes[pr.id]; const w=screenToWorld(e.clientX,e.clientY); const kind=n.kind||"note";
+    if (pr.group){ st.gdrag={dx:Math.round(w.x-pr.wx), dy:Math.round(w.y-pr.wy)}; renderItems(); renderLines(); return; }
     if (pr.resize){
       if (kind==="arrow") st.drag={id:pr.id,w:Math.round(w.x-n.x),h:Math.round(w.y-n.y)};
       else st.drag={id:pr.id,w:Math.max(kind==="text"?80:60,Math.round(w.x-n.x)),h:Math.max(40,Math.round(w.y-n.y))};
@@ -978,6 +1011,14 @@ function attachItemEvents(el){
   });
   el.addEventListener("pointerup",async ()=>{
     const pr=st.press; st.press=null; if(!pr||pr.id!==el.dataset.id) return;
+    clearTimeout(pr.lp); if (pr.long) return;
+    if (pr.group && pr.moved && st.gdrag){
+      const {dx,dy}=st.gdrag; st.gdrag=null; const upd={};
+      for (const id of st.multi){ const n=st.notes[id]; if(!n) continue; n.x=(n.x||0)+dx; n.y=(n.y||0)+dy; upd[PB(`notes/${id}/x`)]=n.x; upd[PB(`notes/${id}/y`)]=n.y; }
+      render();
+      try { await store.update(upd); } catch(err){ toast("Could not move these."); }
+      return;
+    }
     if (pr.moved && st.drag){
       const d=st.drag; st.drag=null; const n=st.notes[d.id]; const upd={};
       for (const k of ["x","y","w","h"]) if (d[k]!=null){ n[k]=d[k]; upd[PB(`notes/${d.id}/${k}`)]=d[k]; }
@@ -991,10 +1032,67 @@ function attachItemEvents(el){
 }
 async function clickItem(id){
   if (st.connectFrom){ connectTo(id); return; }
+  if (st.multi.size){ st.multi.clear(); }
   if (st.editing && st.editing!==id) await finishEdit();
   st.selected=id;
   const n=st.notes[id];
   if (n && canEdit(n) && TEXT_KINDS.has(n.kind||"note") && st.editing!==id && !(n.kind==="rect"||n.kind==="ellipse")) startEdit(id); else render();
+}
+/* ---- multi-select (Ctrl/Cmd/Shift + click) ---- */
+async function toggleMulti(id){
+  const n=st.notes[id]; if(!n) return;
+  if (!canEdit(n)){ toast(isTeacher()?"":"You can only select your own stickies."); return; }
+  await finishEdit();
+  if (!st.multi.size && st.selected && st.selected!==id && canEdit(st.notes[st.selected])) st.multi.add(st.selected);
+  if (st.multi.has(id)) st.multi.delete(id); else st.multi.add(id);
+  st.selected=null; render();
+}
+function clearMulti(){ if(!st.multi.size) return; st.multi.clear(); render(); }
+function renderMulti(){
+  const b=$("multiBar"); for (const id of [...st.multi]) if(!st.notes[id]) st.multi.delete(id);
+  if (!st.multi.size){ b.classList.add("hidden"); return; }
+  const others=sortedPages().filter(p=>p!==st.pageId);
+  b.innerHTML=`<span class="cnt">${st.multi.size} selected</span>`
+    + (canWrite()?`<button data-m="dup" title="Duplicate the selected items">⧉ Duplicate</button>`:"")
+    + `<button data-m="del" class="danger" title="Delete the selected items">🗑 Delete</button>`
+    + (isTeacher()&&others.length?`<select data-m="move" title="Move the selected items to another page"><option value="">Move to page…</option>${others.map(p=>`<option value="${esc(p)}">${esc(pageLabel(p,sortedPages().indexOf(p)))}</option>`).join("")}</select>`:"")
+    + `<button data-m="clear" title="Clear the selection (Esc)">✕</button>`;
+  b.classList.remove("hidden");
+  b.querySelector('[data-m="dup"]')?.addEventListener("click",dupMulti);
+  b.querySelector('[data-m="del"]').onclick=delMulti;
+  b.querySelector('[data-m="clear"]').onclick=clearMulti;
+  const mv=b.querySelector('[data-m="move"]'); if(mv) mv.onchange=()=>{ if(mv.value) moveMulti(mv.value); };
+}
+async function dupMulti(){
+  const ids=[...st.multi].filter(i=>st.notes[i]); if(!ids.length) return;
+  const nmap={}; ids.forEach(i=>nmap[i]=rid("n")); const upd={}, made={};
+  for (const i of ids){
+    const c=JSON.parse(JSON.stringify(st.notes[i])); c.x=(c.x||0)+40; c.y=(c.y||0)+40; c.at=Date.now();
+    if (c.links){ const l={}; for (const t of Object.keys(c.links)) l[nmap[t]||t]=true; c.links=l; }
+    upd[PB(`notes/${nmap[i]}`)]=c; made[nmap[i]]=c;
+  }
+  try { await store.update(upd); Object.assign(st.notes,made); st.multi=new Set(Object.keys(made)); render(); toast(`${ids.length} copied – the copies are now selected`); }
+  catch(e){ console.error(e); toast("Could not copy them."); }
+}
+async function delMulti(){
+  const ids=[...st.multi].filter(i=>st.notes[i]); if(!ids.length) return;
+  if (!confirm(`Delete ${ids.length} item${ids.length===1?"":"s"}?`)) return;
+  const upd={}; ids.forEach(i=>upd[PB(`notes/${i}`)]=null);
+  try { await store.update(upd); ids.forEach(i=>delete st.notes[i]); st.multi.clear(); st.selected=null; render(); toast("Deleted"); }
+  catch(e){ toast("Could not delete them."); }
+}
+async function moveMulti(pid){
+  const ids=[...st.multi].filter(i=>st.notes[i]); if(!ids.length || !st.pages[pid]) return;
+  const set=new Set(ids), upd={};
+  for (const i of ids){
+    const c=JSON.parse(JSON.stringify(st.notes[i]));
+    if (c.links){ for (const t of Object.keys(c.links)) if(!set.has(t)) delete c.links[t]; if(!Object.keys(c.links).length) delete c.links; }
+    upd[B(`pages/${pid}/notes/${i}`)]=c; upd[PB(`notes/${i}`)]=null;
+  }
+  // lines from items that stay here to the moved ones would point nowhere
+  for (const [i,n] of Object.entries(st.notes)) if (!set.has(i) && n.links) for (const t of Object.keys(n.links)) if (set.has(t)) upd[PB(`notes/${i}/links/${t}`)]=null;
+  try { await store.update(upd); ids.forEach(i=>delete st.notes[i]); st.multi.clear(); render(); toast(`${ids.length} moved to ${pageLabel(pid,sortedPages().indexOf(pid))}`); }
+  catch(e){ console.error(e); toast("Could not move them."); }
 }
 function startEdit(id){ if(!canEdit(st.notes[id])) return; st.selected=id; st.editing=id; render(); }
 const saveText = debounce(async (id,text,pid)=>{
@@ -1154,12 +1252,13 @@ function renderTeacherPanel(){
   $("tPages").innerHTML = ids.map((pid,i)=>{
     const p=st.pages[pid]; const n=Object.keys(p.notes||{}).length;
     const marks=(pid===st.pageId?"👁 ":"")+(pg==="fixed"&&st.meta.fixedPage===pid?"📌 ":"");
-    return `<div class="prow ${pid===st.pageId?"cur":""}"><span class="pt" data-go="${esc(pid)}" title="Show this page">${marks}${esc(pageLabel(pid,i))}</span><span class="small">${n}</span><button data-up="${esc(pid)}" ${i===0?"disabled":""} title="Move up">↑</button><button data-down="${esc(pid)}" ${i===ids.length-1?"disabled":""} title="Move down">↓</button><button class="danger" data-del="${esc(pid)}" title="Delete page">✕</button></div>`;
+    return `<div class="prow ${pid===st.pageId?"cur":""}"><span class="pt" data-go="${esc(pid)}" title="Show this page">${marks}${esc(pageLabel(pid,i))}</span><span class="small">${n}</span><button data-up="${esc(pid)}" ${i===0?"disabled":""} title="Move up">↑</button><button data-down="${esc(pid)}" ${i===ids.length-1?"disabled":""} title="Move down">↓</button><button data-dup="${esc(pid)}" title="Duplicate page (with its stickies)">⧉</button><button class="danger" data-del="${esc(pid)}" title="Delete page">✕</button></div>`;
   }).join("");
   $("tPages").querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>goPage(b.dataset.go));
   $("tPages").querySelectorAll("[data-up]").forEach(b=>b.onclick=()=>movePage(b.dataset.up,-1));
   $("tPages").querySelectorAll("[data-down]").forEach(b=>b.onclick=()=>movePage(b.dataset.down,1));
   $("tPages").querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>deletePage(b.dataset.del));
+  $("tPages").querySelectorAll("[data-dup]").forEach(b=>b.onclick=()=>duplicatePage(b.dataset.dup));
   if (!$("newPageTpl").options.length) $("newPageTpl").innerHTML=tplOptions("blank");
   $("pgFollow").checked=pg==="follow"; $("pgFixed").checked=pg==="fixed"; $("pgFree").checked=pg==="free";
   $("fixedPageSel").innerHTML = ids.map((pid,i)=>`<option value="${esc(pid)}" ${pid===st.meta.fixedPage?"selected":""}>${esc(pageLabel(pid,i))}</option>`).join("");
@@ -1184,6 +1283,7 @@ function renderTeacherPanel(){
   $("tOpen").checked=st.meta.open===true; $("tNames").checked=st.meta.showNames!==false; $("tLinks").checked=st.meta.links!==false;
   $("tShapes").checked=st.meta.shapes===true; $("tImages").checked=st.meta.images===true;
   renderMergeSrc();
+  $("copyTitle").placeholder=`${st.meta.title||"Board"} (copy)`;
 }
 function renderMergeSrc(){
   const sel=$("mergeSrc"), keep=sel.value;
@@ -1275,6 +1375,23 @@ async function movePage(pid,d){
   const a=st.pages[ids[i]].order||i, b=st.pages[ids[j]].order||j;
   try { await store.update({[B(`pages/${ids[i]}/order`)]:b===a?a+d:b, [B(`pages/${ids[j]}/order`)]:a}); } catch(e){ toast("Could not move."); }
 }
+/* Copy of a page right after it. keepNotes=false copies only the question, layout and areas. */
+async function duplicatePage(pid){
+  const p=st.pages[pid]; if(!p) return;
+  const n=Object.keys(p.notes||{}).length;
+  let keepNotes=true;
+  if (n) keepNotes=confirm(`Duplicate this page WITH its ${n} stickies?\n\nOK = with stickies\nCancel = only the question and areas (empty page)`);
+  const ids=sortedPages(), o=p.order||0, upd={};
+  ids.forEach(i=>{ const oi=st.pages[i].order||0; if(oi>o) upd[B(`pages/${i}/order`)]=oi+1; });
+  const {notes,zones}=copyPageItems(p,0,0);
+  const npid=rid("p");
+  const np={...JSON.parse(JSON.stringify(p)), zones, order:o+1};
+  if (keepNotes) np.notes=notes;
+  else { np.notes={}; for (const [k,v] of Object.entries(notes)) if (v.kind==="hub"){ const c={...v}; delete c.links; np.notes[k]=c; } }
+  upd[B(`pages/${npid}`)]=np;
+  try { await store.update(upd); st.pages[npid]=np; goPage(npid); toast("Page duplicated"); }
+  catch(e){ console.error(e); toast("Could not duplicate the page."); }
+}
 async function deletePage(pid){
   const ids=sortedPages(); if (ids.length<2){ toast("A board needs at least one page."); return; }
   const n=Object.keys(st.pages[pid]?.notes||{}).length;
@@ -1318,6 +1435,27 @@ async function setPaging(mode){
 async function clearNotes(){
   if (!confirm(`Remove all ${Object.keys(st.notes).length} stickies and shapes from this page?`)) return;
   try { await store.remove(PB("notes")); toast("Page cleared"); } catch(e){ toast("Could not remove."); }
+}
+async function copyBoard(){
+  if (!st.boardId) return;
+  const title=($("copyTitle").value.trim() || `${st.meta.title} (copy)`).slice(0,120);
+  const keepNotes=$("copyNotes").checked;
+  let src; try { src=await store.get(`boards/${st.boardId}`); } catch(e){ src=null; }
+  src = src || st.boards[st.boardId];
+  const id="b"+Date.now().toString(36), code=genCode(), pages={}, pmap={};
+  for (const [pid,p] of Object.entries(src.pages||{})){
+    const npid=rid("p"); pmap[pid]=npid;
+    const {notes,zones}=copyPageItems(p,0,0);
+    let ns=notes;
+    if (!keepNotes){ ns={}; for (const [k,v] of Object.entries(notes)) if (v.kind==="hub"){ const c={...v}; delete c.links; ns[k]=c; } }
+    pages[npid]={...JSON.parse(JSON.stringify(p)), notes:ns, zones};
+  }
+  const first=Object.entries(pages).sort((a,b)=>(a[1].order||0)-(b[1].order||0))[0]?.[0];
+  const meta={...src.meta, title, code, open:false, created:Date.now(), teacherPage:pmap[src.meta?.teacherPage]||first, fixedPage:pmap[src.meta?.fixedPage]||first};
+  try {
+    await store.update({[`boards/${id}`]:{meta,pages}, [`boardCodes/${code}`]:id});
+    $("copyTitle").value=""; await refreshCodes(); selectTeacherBoard(id); toast(`Copy made: “${title}” (code ${code}) – you're now looking at the copy.`);
+  } catch(e){ console.error(e); toast("Could not copy the board."); }
 }
 async function deleteBoard(){
   if (!confirm(`Delete the whole board "${st.meta.title}" with all its pages? This can't be undone.`)) return;
@@ -1408,12 +1546,15 @@ function wireUI(){
   $("impJson").onchange=e=>{ if(e.target.files[0]) importJson(e.target.files[0]); e.target.value=""; };
   $("clearNotesBtn").onclick=clearNotes; $("delBoardBtn").onclick=deleteBoard;
   $("mergeBtn").onclick=mergeBoard;
+  $("copyBoardBtn").onclick=copyBoard;
   $("tSignOut").onclick=()=>$("leaveBtn").click();
   document.addEventListener("pointerdown",e=>{ if(!e.target.closest("#shapesMenu")&&!e.target.closest("#shapesBtn")) hideMenu(); });
   document.addEventListener("keydown",e=>{
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName||"");
-    if (e.key==="Escape"){ hideMenu(); if(st.connectFrom) cancelConnect(); else if(st.editing) finishEdit(); else if(st.cols) toggleCols(false); else if(document.body.classList.contains("projector")) document.body.classList.remove("projector"); else if(st.selected){ st.selected=null; render(); } return; }
+    if (e.key==="Escape"){ hideMenu(); if(st.connectFrom) cancelConnect(); else if(st.editing) finishEdit(); else if(st.cols) toggleCols(false); else if(document.body.classList.contains("projector")) document.body.classList.remove("projector"); else if(st.multi.size) clearMulti(); else if(st.selected){ st.selected=null; render(); } return; }
     if (typing) return;
+    if ((e.key==="Delete"||e.key==="Backspace") && st.multi.size){ e.preventDefault(); delMulti(); return; }
+    if ((e.key==="d"||e.key==="D") && (e.ctrlKey||e.metaKey) && (st.multi.size || (st.selected && canEdit(st.notes[st.selected])))){ e.preventDefault(); if(st.multi.size) dupMulti(); else toolAction("dup",st.selected); return; }
     if ((e.key==="Delete"||e.key==="Backspace") && st.selected && canEdit(st.notes[st.selected])){ e.preventDefault(); toolAction("delete",st.selected); return; }
     const free=(st.meta.paging||"follow")==="free";
     if ((isTeacher()||free) && (e.key==="PageDown"||e.key==="ArrowRight")){ e.preventDefault(); stepPage(1); }
