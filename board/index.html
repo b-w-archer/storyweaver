@@ -75,7 +75,10 @@ label{font-size:13px;color:var(--muted);display:block;margin:10px 0 4px}
 .zone .zr{position:absolute;right:-2px;bottom:-2px;width:22px;height:22px;cursor:nwse-resize;border-right:4px solid;border-bottom:4px solid;border-radius:0 0 12px 0;opacity:.6}
 .zone.ell .zr{right:12%;bottom:12%}
 
-.item{position:absolute;user-select:none;cursor:pointer;touch-action:none}
+.item{position:absolute;user-select:none;cursor:pointer;touch-action:none;transform-origin:0 0}
+.k-hub.sized{min-width:0;max-width:none}
+.item.sized textarea{min-height:0}
+#fitMeasure{position:absolute;left:-99999px;top:0;visibility:hidden;white-space:pre-wrap;overflow-wrap:normal;word-break:normal;line-height:1.35;pointer-events:none}
 .item.mine{cursor:grab}
 .item.selected{outline:3px solid var(--accent);outline-offset:3px}
 .item.multi{outline:3px dashed var(--accent);outline-offset:3px}
@@ -763,18 +766,20 @@ function renderItems(){
       const w=n.w??200, h=n.h??0, L=Math.min(n.x,n.x+w)-12, T=Math.min(n.y,n.y+h)-12;
       Object.assign(el.style,{left:L+"px",top:T+"px",width:(Math.abs(w)+24)+"px",height:(Math.abs(h)+24)+"px"});
       const x1=n.x-L,y1=n.y-T,x2=n.x+w-L,y2=n.y+h-T, c=n.color||INK_COLORS[0];
-      const ang=Math.atan2(y2-y1,x2-x1), hx=x2-16*Math.cos(ang-0.45), hy=y2-16*Math.sin(ang-0.45), kx=x2-16*Math.cos(ang+0.45), ky=y2-16*Math.sin(ang+0.45);
-      el.innerHTML=`<svg width="${Math.abs(w)+24}" height="${Math.abs(h)+24}"><line class="hit" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="transparent" stroke-width="18"/><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${esc(c)}" stroke-width="${sel?6:4}" stroke-linecap="round" pointer-events="none"/><polygon points="${x2},${y2} ${hx},${hy} ${kx},${ky}" fill="${esc(c)}" pointer-events="none"/></svg>`
+      const as=n.s||1, hl=16*as, ang=Math.atan2(y2-y1,x2-x1), hx=x2-hl*Math.cos(ang-0.45), hy=y2-hl*Math.sin(ang-0.45), kx=x2-hl*Math.cos(ang+0.45), ky=y2-hl*Math.sin(ang+0.45);
+      el.innerHTML=`<svg width="${Math.abs(w)+24}" height="${Math.abs(h)+24}"><line class="hit" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="transparent" stroke-width="18"/><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${esc(c)}" stroke-width="${(sel?6:4)*as}" stroke-linecap="round" pointer-events="none"/><polygon points="${x2},${y2} ${hx},${hy} ${kx},${ky}" fill="${esc(c)}" pointer-events="none"/></svg>`
         + (mine&&sel?`<div class="rz" style="left:${x2-8}px;top:${y2-8}px"></div>`:"");
       el.dataset.sig="";
       continue;
     }
     el.style.left=n.x+"px"; el.style.top=n.y+"px";
+    { const sc=n.s||1; el.style.transform = sc!==1 ? `scale(${sc})` : ""; }
+    if (kind==="note"||kind==="hub"){ const sized=!!(n.w&&n.h); el.classList.toggle("sized",sized); el.style.width=sized?n.w+"px":""; el.style.height=sized?n.h+"px":""; }
     if (kind==="note"||kind==="hub") el.style.background=n.color||NOTE_COLORS[0];
     if (kind==="rect"||kind==="ellipse"){ const c=n.color||INK_COLORS[1]; Object.assign(el.style,{width:(n.w||220)+"px",height:(n.h||140)+"px",borderColor:c,background:c+"14",color:c}); }
     if (kind==="text"){ el.style.width=(n.w||280)+"px"; el.style.color=n.color||INK_COLORS[0]; }
     const editing=st.editing===id;
-    const showRz = mine && sel && SHAPE_KINDS.has(kind);
+    const showRz = mine && sel && (SHAPE_KINDS.has(kind)||kind==="note"||kind==="hub");
     const sig = editing ? "EDIT|"+(n.img?n.img.length:0)+"|"+(n.url||"")+"|"+showRz : [kind,n.text,showName(n),n.img?n.img.length:0,n.url||"",showRz].join("|");
     if (el.dataset.sig!==sig){
       el.dataset.sig=sig;
@@ -787,24 +792,43 @@ function renderItems(){
       if (editing){
         el.innerHTML=`<textarea maxlength="${MAX_TEXT}" spellcheck="true" lang="en" placeholder="Write here…"></textarea>`+extras;
         const ta=el.querySelector("textarea"); ta.value=n0.text||"";
-        ta.addEventListener("input",()=>{ grow(ta); n0.text=ta.value; saveText(id,ta.value,st.pageId); renderLines(); positionTool(); });
+        ta.addEventListener("input",()=>{ n0.text=ta.value; fitText(el,live(id,n0)); grow(ta); saveText(id,ta.value,st.pageId); renderLines(); positionTool(); });
         ta.addEventListener("keydown",e=>{ if(e.key==="Escape"){ e.preventDefault(); e.stopPropagation(); finishEdit(); } });
         ta.addEventListener("pointerdown",e=>e.stopPropagation());
-        requestAnimationFrame(()=>{ grow(ta); ta.focus(); ta.setSelectionRange(ta.value.length,ta.value.length); });
+        requestAnimationFrame(()=>{ grow(ta); ta.focus({preventScroll:true}); ta.setSelectionRange(ta.value.length,ta.value.length); });
       } else {
         el.innerHTML=`<div class="nx ${t?"":"empty"}">${t?esc(n.text):placeholder}</div>`+extras;
       }
       if (kind==="hub") el.title=showName(n)?("by "+showName(n)):"";
+      el.querySelector(".nimg")?.addEventListener("load",()=>{ const c=el.querySelector(".nx,textarea"); if(c) c.dataset.fit=""; const q=st.notes[id]; if(q) fitText(el,live(id,q)); },{once:true});
     }
+    if (kind==="note"||kind==="hub") fitText(el,n);
   }
   box.querySelectorAll(".item").forEach(el=>{ if(!seen.has(el.dataset.id)) el.remove(); });
 }
 function grow(ta){ ta.style.height="auto"; ta.style.height=Math.max(36,ta.scrollHeight)+"px"; }
+/* Resized stickies/hubs: pick the biggest font that fits the box (no broken words) */
+const FIT={note:{px:22,py:36,wt:"400"},hub:{px:46,py:38,wt:"700"}};
+function fitText(el,n){
+  const kind=n.kind||"note", f=FIT[kind]; const c=el.querySelector(".nx,textarea"); if(!c||!f) return;
+  if (!(n.w&&n.h)){ if(c.dataset.fit){ c.dataset.fit=""; c.style.fontSize=""; if(c.tagName==="TEXTAREA") grow(c); } return; }
+  const ta=c.tagName==="TEXTAREA";
+  const text=(ta?c.value:(n.text||"").trim())||(ta?"Write here…":"(empty)");
+  let extra=0; el.querySelectorAll(".nimg,.nlink").forEach(x=>{ extra+=x.offsetHeight+6; });
+  const W=Math.max(20,n.w-f.px), H=Math.max(14,n.h-f.py-extra);
+  const key=W+"|"+H+"|"+text; if (c.dataset.fit===key) return; c.dataset.fit=key;
+  let m=$("fitMeasure"); if(!m){ m=document.createElement("div"); m.id="fitMeasure"; document.body.appendChild(m); }
+  m.style.width=W+"px"; m.style.fontWeight=f.wt; m.textContent=text;
+  let lo=8, hi=200;
+  for (let i=0;i<14;i++){ const mid=(lo+hi)/2; m.style.fontSize=mid+"px"; if (m.scrollHeight<=H && m.scrollWidth<=W) lo=mid; else hi=mid; }
+  c.style.fontSize=Math.floor(lo*2)/2+"px";
+  if (ta) grow(c);
+}
 function itemRect(id){
   const n0=st.notes[id]; if(!n0) return null; const n=live(id,n0); const kind=n.kind||"note";
   if (kind==="arrow") return null;
   const el=$("items").querySelector(`[data-id="${id}"]`);
-  const w=el?el.offsetWidth:(n.w||190), h=el?el.offsetHeight:(n.h||110);
+  const sc=n.s||1, w=(el?el.offsetWidth:(n.w||190))*sc, h=(el?el.offsetHeight:(n.h||110))*sc;
   return {x:n.x,y:n.y,w,h,cx:n.x+w/2,cy:n.y+h/2};
 }
 function anyRect(id){
@@ -875,8 +899,8 @@ async function toolAction(act,id){
   else if (act==="connect"){ await finishEdit(); st.connectFrom=id; $("connectBanner").classList.remove("hidden"); $("map").classList.add("connecting"); render(); }
   else if (act==="branch"){
     await finishEdit();
-    const r=itemRect(id); const spot=freeSpot(r.x+r.w+80, r.y);
-    await newItem("note",spot.x,spot.y,{links:{[id]:true}, color:(n.kind==="note"?n.color:undefined)});
+    const r=itemRect(id), ps=n.s||1; const spot=freeSpot(r.x+r.w+80*ps, r.y, false, ps);
+    await newItem("note",spot.x,spot.y,{links:{[id]:true}, color:(n.kind==="note"?n.color:undefined), s:ps});
   }
   else if (act==="image"){
     if (n.img){ if(confirm("Remove the picture?")) setField(id,"img",null); }
@@ -917,7 +941,7 @@ function applyView(){ $("world").style.transform=`translate(${st.view.x}px,${st.
 function screenToWorld(cx,cy){ const r=$("map").getBoundingClientRect(); return {x:(cx-r.left-st.view.x)/st.view.z, y:(cy-r.top-st.view.y)/st.view.z}; }
 function zoomAt(f,cx,cy){
   const r=$("map").getBoundingClientRect(); if(cx==null){ cx=r.left+r.width/2; cy=r.top+r.height/2; }
-  const w=screenToWorld(cx,cy); st.view.z=Math.min(2.5,Math.max(0.15,st.view.z*f));
+  const w=screenToWorld(cx,cy); st.view.z=Math.min(10,Math.max(0.05,st.view.z*f));
   st.view.x=cx-r.left-w.x*st.view.z; st.view.y=cy-r.top-w.y*st.view.z; applyView();
 }
 function fitView(){
@@ -948,7 +972,7 @@ function wireMap(){
   map.addEventListener("pointermove",e=>{
     if (!ptrs.has(e.pointerId)) return; ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
     if (st.pinch && ptrs.size>=2){ const [a,b]=[...ptrs.values()]; const r=map.getBoundingClientRect(); const mid={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
-      const z=Math.min(2.5,Math.max(0.15,st.pinch.z0*Math.hypot(a.x-b.x,a.y-b.y)/st.pinch.d0));
+      const z=Math.min(10,Math.max(0.05,st.pinch.z0*Math.hypot(a.x-b.x,a.y-b.y)/st.pinch.d0));
       st.view={z,x:mid.x-r.left-st.pinch.w0.x*z,y:mid.y-r.top-st.pinch.w0.y*z}; applyView(); }
   },true);
   const pend=e=>{ ptrs.delete(e.pointerId); if(ptrs.size<2) st.pinch=null; };
@@ -964,10 +988,11 @@ function wireMap(){
   map.addEventListener("pointermove",e=>{ if(!st.pan||st.pinch) return; st.view.x=st.pan.vx+(e.clientX-st.pan.sx); st.view.y=st.pan.vy+(e.clientY-st.pan.sy); applyView(); });
   const end=()=>{ st.pan=null; map.classList.remove("panning"); };
   map.addEventListener("pointerup",end); map.addEventListener("pointercancel",end);
+  map.addEventListener("scroll",()=>{ if(map.scrollLeft||map.scrollTop){ map.scrollLeft=0; map.scrollTop=0; } }); // focusing a far-zoomed textarea must not scroll the board
   map.addEventListener("wheel",e=>{ e.preventDefault(); zoomAt(e.deltaY<0?1.1:1/1.1,e.clientX,e.clientY); },{passive:false});
   map.addEventListener("dblclick",e=>{
     if (e.target.closest(".item")||e.target.closest(".zh")) return; if(!canWrite()||!st.pageId) return;
-    const w=screenToWorld(e.clientX,e.clientY); newItem("note",Math.round(w.x-95),Math.round(w.y-40));
+    const w=screenToWorld(e.clientX,e.clientY); const sc=newScale(); newItem("note",Math.round(w.x-95*sc),Math.round(w.y-40*sc));
   });
   $("zIn").onclick=()=>zoomAt(1.2); $("zOut").onclick=()=>zoomAt(1/1.2); $("zFit").onclick=fitView;
   applyView();
@@ -1005,7 +1030,7 @@ function attachItemEvents(el){
     if (pr.group){ st.gdrag={dx:Math.round(w.x-pr.wx), dy:Math.round(w.y-pr.wy)}; renderItems(); renderLines(); return; }
     if (pr.resize){
       if (kind==="arrow") st.drag={id:pr.id,w:Math.round(w.x-n.x),h:Math.round(w.y-n.y)};
-      else st.drag={id:pr.id,w:Math.max(kind==="text"?80:60,Math.round(w.x-n.x)),h:Math.max(40,Math.round(w.y-n.y))};
+      else { const sc=n.s||1; st.drag={id:pr.id,w:Math.max({text:80,note:90,hub:110}[kind]||60,Math.round((w.x-n.x)/sc)),h:Math.max({note:60,hub:50}[kind]||40,Math.round((w.y-n.y)/sc))}; }
     } else st.drag={id:pr.id,x:Math.round(w.x-pr.ox),y:Math.round(w.y-pr.oy)};
     renderItems(); renderLines();
   });
@@ -1117,10 +1142,12 @@ async function deleteItem(id,quiet){
   try { await store.remove(PB(`notes/${id}`)); delete st.notes[id]; if(!quiet) toast("Deleted"); } catch(e){ if(!quiet) toast("Could not delete."); }
   render();
 }
-function freeSpot(x,y,big){
+/* Prezi-style: a new item looks the same size on screen at any zoom (1 around normal zoom) */
+function newScale(){ const z=st.view.z||1; if (z>=0.67 && z<=1.5) return 1; return Math.round(Math.min(20,Math.max(0.05,1/z))*1000)/1000; }
+function freeSpot(x,y,big,sc=1){
   const ids=Object.keys(st.notes).filter(i=>(st.notes[i].kind||"note")==="note"||st.notes[i].kind==="hub");
-  const DX=big?330:200, DY=big?170:120;
-  const clash=(x,y)=>ids.some(i=>{ const q=itemRect(i); return q && x<q.x+q.w+30 && q.x<x+DX && y<q.y+q.h+30 && q.y<y+DY; });
+  const DX=(big?330:200)*sc, DY=(big?170:120)*sc, G=30*sc;
+  const clash=(x,y)=>ids.some(i=>{ const q=itemRect(i); return q && x<q.x+q.w+G && q.x<x+DX && y<q.y+q.h+G && q.y<y+DY; });
   if (!clash(x,y)) return {x:Math.round(x),y:Math.round(y)};
   for (let r=1;r<12;r++) for (let a=0;a<8;a++){ const nx=x+Math.cos(a*Math.PI/4)*r*(DX*0.9), ny=y+Math.sin(a*Math.PI/4)*r*(DY*1.1); if(!clash(nx,ny)) return {x:Math.round(nx),y:Math.round(ny)}; }
   return {x:Math.round(x),y:Math.round(y+DY)};
@@ -1128,7 +1155,7 @@ function freeSpot(x,y,big){
 async function newItem(kind,x,y,extra={}){
   if (!st.pageId) return; if(!canWrite()){ toast("You can't add anything on this page right now."); return; }
   await finishEdit(); hideMenu();
-  if (x==null){ const r=$("map").getBoundingClientRect(); const w=screenToWorld(r.left+r.width/2-100,r.top+r.height/2-60); ({x,y}=(kind==="note"||kind==="hub")?freeSpot(w.x,w.y,kind==="hub"):{x:Math.round(w.x),y:Math.round(w.y)}); }
+  if (x==null){ const r=$("map").getBoundingClientRect(); const w=screenToWorld(r.left+r.width/2-100,r.top+r.height/2-60); ({x,y}=(kind==="note"||kind==="hub")?freeSpot(w.x,w.y,kind==="hub",extra.s||newScale()):{x:Math.round(w.x),y:Math.round(w.y)}); }
   const id=rid("n");
   const defColor = (kind==="note") ? NOTE_COLORS[0] : (kind==="hub") ? NOTE_COLORS[2] : (kind==="text"||kind==="arrow") ? INK_COLORS[0] : INK_COLORS[1];
   const n={kind,text:"",color:extra.color||lsGet("sb-color-"+kind)||defColor,x,y,uid:store.uid,name:st.name,at:Date.now()};
@@ -1136,6 +1163,7 @@ async function newItem(kind,x,y,extra={}){
   if (kind==="rect"||kind==="ellipse"){ n.w=220; n.h=140; }
   if (kind==="text") n.w=280;
   if (kind==="arrow"){ n.w=220; n.h=0; delete n.text; }
+  { const sc=extra.s||newScale(); if (sc!==1){ n.s=sc; if(kind==="arrow") n.w=Math.round(220*sc); } }
   if (extra.links) n.links=extra.links;
   try {
     await store.set(PB(`notes/${id}`),n); st.notes[id]=n; st.selected=id;
