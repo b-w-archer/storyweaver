@@ -92,6 +92,13 @@ body.projector #multiBar{display:none!important}
 #edCheck .ckfoot{font-size:12px;color:var(--muted);margin-top:6px}
 #edCheck .ckfoot a{color:var(--muted)}
 .linklist .broken{color:var(--danger)}
+.chrow{display:flex;align-items:center;gap:6px;padding:4px 0;border-bottom:1px dashed #eee}
+.chrow:last-child{border-bottom:0}
+.chrow .chl{flex:1;min-width:0}
+.chrow button{padding:2px 8px;font-size:12px}
+#choiceForm{margin-top:8px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:#f7f9fc}
+#choiceForm label{font-size:13px;margin-top:4px}
+#choiceForm .err{color:var(--danger);font-size:13px;min-height:1em}
 
 /* Teacher */
 .tsec{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:12px}
@@ -241,11 +248,20 @@ body.projector .card .t{font-size:16px}
       <label for="edText">Story text</label>
       <textarea id="edText" placeholder="Write what happens here…" spellcheck="true" lang="en" autocorrect="on"></textarea>
       <div class="row" style="margin-top:8px;flex-wrap:wrap"><button id="addChoiceBtn">+ Add a choice</button><button id="addImgBtn">🖼 Add picture</button><button id="checkBtn" class="hidden">✓ Check my writing</button><input type="file" id="imgFile" accept="image/*" class="hidden"><span class="small" id="saveState"></span></div>
+      <div id="choiceForm" class="hidden">
+        <label for="chLabel">What does the reader click?</label>
+        <input id="chLabel" placeholder="e.g. Open the door" maxlength="120" autocomplete="off">
+        <label for="chTarget">Where does it go? <span class="small">(leave empty for a new passage)</span></label>
+        <input id="chTarget" list="chTargets" placeholder="Name of the next passage" maxlength="80" autocomplete="off">
+        <datalist id="chTargets"></datalist>
+        <div class="err" id="chErr"></div>
+        <div class="row" style="gap:6px"><button id="chOk" class="primary">Add choice</button><button id="chCancel">Cancel</button></div>
+      </div>
       <div id="edCheck" class="hidden"></div>
       <div class="hint">
-        <b>Choices</b> are links in double brackets:<br>
+        <b>Choices:</b> click <b>+ Add a choice</b>. You can also type them as links in double brackets:<br>
         <code>[[Open the door->The Cellar]]</code><br>
-        The text before <code>-&gt;</code> is what the reader clicks. The name after it is the passage it goes to. If that passage doesn't exist yet, it is created for your group when you click <b>Done</b>.<br><b>Pictures:</b> click 🖼 Add picture or paste one into the text box. Only use pictures you made yourself or are allowed to use.
+        The text before <code>-&gt;</code> is what the reader clicks. The name after it is the passage it goes to. If that passage doesn't exist yet, it is created for your group.<br><b>Pictures:</b> click 🖼 Add picture or paste one into the text box. Only use pictures you made yourself or are allowed to use.
       </div>
     </div>
     <div id="edReadonly" class="hidden">
@@ -958,7 +974,7 @@ async function openEditor(id){
   st.editingEditable = editable;
   $("tpanel").classList.add("hidden");
   $("editor").classList.remove("hidden");
-  $("edTitle").value=p.title; $("edText").value=p.text||""; $("edTitleErr").textContent=""; $("saveState").textContent="";
+  hideChoiceForm(); $("edTitle").value=p.title; $("edText").value=p.text||""; $("edTitleErr").textContent=""; $("saveState").textContent="";
   $("edEditable").classList.toggle("hidden", !editable);
   $("edReadonly").classList.toggle("hidden", editable);
   $("edDelete").classList.toggle("hidden", !editable || st.meta.start===id);
@@ -992,8 +1008,12 @@ function refreshEditor(){
   $("edImgs").innerHTML = ids.map(i=>`<div class="edthumb">${st.images[i]?`<img src="${esc(st.images[i].data)}" alt="">`:"(loading…)"}${st.editingEditable?`<button data-rmimg="${esc(i)}" style="padding:2px 8px;font-size:12px">Remove</button>`:""}</div>`).join("");
   $("edImgs").querySelectorAll("[data-rmimg]").forEach(b=>b.onclick=()=>removeImage(b.dataset.rmimg));
   const ls=linksOf(text);
-  $("edLinks").innerHTML = ls.length ? "<b>Choices in this passage:</b><br>" + ls.map(l=>`→ ${esc(l.label)} <span class="${tm[l.target]?'':'broken'}">(${esc(l.target)}${tm[l.target]?'':' – will be created'})</span>`).join("<br>")
+  $("edLinks").innerHTML = ls.length ? "<b>Choices in this passage:</b>" + ls.map((l,k)=>`<div class="chrow"><span class="chl">→ ${esc(l.label)} <span class="${tm[l.target]?'small':'broken'}">(${esc(l.target)}${tm[l.target]?'':' – will be created'})</span></span>`
+      + (tm[l.target] && tm[l.target]!==id ? `<button data-chgo="${esc(tm[l.target])}" title="Open this passage">Open</button>` : "")
+      + (st.editingEditable ? `<button data-chrm="${k}" title="Remove this choice (the passage it leads to stays)">✕</button>` : "") + `</div>`).join("")
     : `<span class="small">No choices yet – this passage is an ending.</span>`;
+  $("edLinks").querySelectorAll("[data-chrm]").forEach(b=>b.onclick=()=>removeChoice(+b.dataset.chrm));
+  $("edLinks").querySelectorAll("[data-chgo]").forEach(b=>b.onclick=()=>openEditor(b.dataset.chgo));
 }
 
 async function commitTitle(){
@@ -1161,11 +1181,38 @@ async function removeImage(iid){
 }
 
 function addChoice(){
-  const label = prompt("What does the reader click? (e.g. Open the door)"); if(!label) return;
-  const target = prompt("Name of the passage it leads to (new or existing):", label); if(!target) return;
+  if (!st.editingEditable) return;
+  const tm=titleMap(), cur=st.passages[st.editing]?.title;
+  $("chTargets").innerHTML = Object.keys(tm).filter(t=>t!==cur).sort((a,b)=>a.localeCompare(b)).map(t=>`<option value="${esc(t)}">`).join("");
+  $("chLabel").value=""; $("chTarget").value=""; $("chErr").textContent="";
+  $("choiceForm").classList.remove("hidden");
+  setTimeout(()=>$("chLabel").focus(),30);
+}
+function hideChoiceForm(){ $("choiceForm").classList.add("hidden"); $("chErr").textContent=""; }
+async function submitChoice(){
+  const id=st.editing, p=st.passages[id]; if(!p || !st.editingEditable) return;
+  const label=$("chLabel").value.trim().replace(/\s+/g," ");
+  let target=$("chTarget").value.trim().replace(/\s+/g," ");
+  const err=t=>{ $("chErr").textContent=t; };
+  if (!label){ err("Write what the reader clicks."); $("chLabel").focus(); return; }
+  if (/[\[\]]|->|<-|\|/.test(label)){ err("The choice can't contain [ ] | -> or <-"); return; }
+  if (!target) target=label;
+  if (/[\[\]]|->|<-|\|/.test(target)){ err("The passage name can't contain [ ] | -> or <-"); return; }
+  if (target===p.title){ err("A choice can't lead back to this same passage."); return; }
   const ta=$("edText"); const pre = ta.value && !ta.value.endsWith("\n") ? "\n" : "";
-  ta.value += `${pre}[[${label.trim()}->${target.trim()}]]`;
-  saveText(st.editing, ta.value); refreshEditor();
+  ta.value += `${pre}[[${label}->${target}]]`;
+  saveText.flush(id, ta.value);
+  p.text=ta.value;
+  hideChoiceForm();
+  await createMissingTargets(id);   // put the new passage on the map right away
+  refreshEditor(); renderCards();
+}
+function removeChoice(k){
+  const id=st.editing; if(!id || !st.editingEditable) return;
+  const ta=$("edText"); let n=-1;
+  const t=ta.value.replace(/[ \t]*\[\[(.+?)\]\][ \t]*/g, full => (++n===k ? "\u0000" : full))
+    .split("\n").filter(l=>l!=="\u0000").join("\n").replace(/\u0000/g," ").replace(/\n{3,}/g,"\n\n").replace(/\s+$/,"");
+  ta.value=t; saveText(id,t); refreshEditor();
 }
 
 /* ---- multi-select (Ctrl/Cmd/Shift + click, or long press) ---- */
@@ -1640,6 +1687,9 @@ function wireUI(){
   $("edTitle").addEventListener("blur",()=>commitTitle());
   $("edGroup").onchange=async e=>{ try{ await store.set(`stories/${st.storyId}/passages/${st.editing}/group`, e.target.value); }catch(err){ toast("Could not change owner."); } };
   $("addChoiceBtn").onclick=addChoice;
+  $("chOk").onclick=submitChoice;
+  $("chCancel").onclick=hideChoiceForm;
+  ["chLabel","chTarget"].forEach(k=>$(k).addEventListener("keydown",e=>{ if(e.key==="Enter"){ e.preventDefault(); submitChoice(); } else if(e.key==="Escape"){ e.stopPropagation(); hideChoiceForm(); } }));
   $("addImgBtn").onclick=()=>$("imgFile").click();
   $("imgFile").onchange=e=>{ const f=e.target.files[0]; e.target.value=""; if(f) addImage(f); };
   $("edText").addEventListener("paste",e=>{ const it=[...(e.clipboardData?.items||[])].find(i=>i.type.startsWith("image/")); if(it){ e.preventDefault(); addImage(it.getAsFile()); } });
