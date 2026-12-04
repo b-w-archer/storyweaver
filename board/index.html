@@ -664,7 +664,7 @@ function applyBoard(v){
   st.meta=v.meta||{}; st.pages=v.pages||{};
   const want=wantedPage();
   if (want!==st.pageId){
-    if (st.editing){ const n=st.notes[st.editing]; if(n) saveText.flush(st.editing,n.text||"",st.pageId); st.editing=null; }
+    if (st.editing){ const n=st.notes[st.editing]; const ta=$("items").querySelector(`[data-id="${st.editing}"] textarea`); if(n&&ta) n.text=ta.value; if(n) saveText.flush(st.editing,n.text||"",st.pageId); st.editing=null; }
     st.selected=null; if(st.connectFrom) cancelConnect(true);
     st.pageId=want; st.fittedOnce=false; st.multi.clear();
     if (isTeacher() && want && st.meta.teacherPage!==want) store.set(B("meta/teacherPage"),want).catch(()=>{});
@@ -792,7 +792,7 @@ function renderItems(){
       if (editing){
         el.innerHTML=`<textarea maxlength="${MAX_TEXT}" spellcheck="true" lang="en" placeholder="Write here…"></textarea>`+extras;
         const ta=el.querySelector("textarea"); ta.value=n0.text||"";
-        ta.addEventListener("input",()=>{ n0.text=ta.value; fitText(el,live(id,n0)); grow(ta); saveText(id,ta.value,st.pageId); renderLines(); positionTool(); });
+        ta.addEventListener("input",()=>{ const cur=st.notes[id]; if(!cur) return; cur.text=ta.value; fitText(el,live(id,cur)); grow(ta); saveText(id,ta.value,st.pageId); renderLines(); positionTool(); });
         ta.addEventListener("keydown",e=>{ if(e.key==="Escape"){ e.preventDefault(); e.stopPropagation(); finishEdit(); } });
         ta.addEventListener("pointerdown",e=>e.stopPropagation());
         requestAnimationFrame(()=>{ grow(ta); ta.focus({preventScroll:true}); ta.setSelectionRange(ta.value.length,ta.value.length); });
@@ -1130,6 +1130,7 @@ async function finishEdit(){
   st.editing=null;
   const n=st.notes[id];
   if (n){
+    const ta=$("items").querySelector(`[data-id="${id}"] textarea`); if (ta) n.text=ta.value; // the textarea is the source of truth
     saveText.flush(id,n.text||"",st.pageId);
     const k=n.kind||"note";
     if ((k==="note"||k==="hub"||k==="text") && !(n.text||"").trim() && !n.img && !n.url){ await deleteItem(id,true); return; }
