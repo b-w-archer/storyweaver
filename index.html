@@ -51,6 +51,11 @@ label{font-size:13px;color:var(--muted);display:block;margin:10px 0 4px}
 .card.mine{cursor:grab}
 .card.mine:active{cursor:grabbing}
 .card.other{opacity:.72}
+.card.multi{outline:3px dashed #2f5d8a;outline-offset:3px}
+.card{-webkit-touch-callout:none;user-select:none}
+#multiBar{position:fixed;left:50%;transform:translateX(-50%);width:max-content;bottom:18px;z-index:30;background:#fff;border:1px solid var(--line);border-radius:12px;padding:6px 8px;display:flex;gap:6px;align-items:center;box-shadow:0 6px 18px rgba(0,0,0,.15);flex-wrap:wrap;max-width:96vw}
+#multiBar .cnt{font-weight:700;padding:0 4px}
+body.projector #multiBar{display:none!important}
 .card.start{box-shadow:0 0 0 3px #2f5d8a55,0 2px 6px rgba(0,0,0,.06)}
 .card.selected{outline:3px solid var(--accent);outline-offset:1px}
 .card .t{font-weight:650;font-size:14px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -211,6 +216,7 @@ body.projector .card .t{font-size:16px}
     <div id="cards"></div>
   </div>
 </div>
+<div id="multiBar" class="hidden"></div>
 <div id="zoom" class="hidden">
   <button id="zIn" title="Zoom in">+</button>
   <button id="zOut" title="Zoom out">−</button>
@@ -251,6 +257,7 @@ body.projector .card .t{font-size:16px}
   </div>
   <footer>
     <button id="edPlay">▶ Play from here</button>
+    <button id="edDup" title="Make a copy of this passage next to it">⧉ Duplicate</button>
     <div class="grow"></div>
     <button id="edDelete" class="danger">Delete</button>
   </footer>
@@ -294,6 +301,14 @@ body.projector .card .t{font-size:16px}
         </div>
         <div class="small" style="margin-top:6px">Open the .twee file in Twine 2.6 or newer with <i>Library → Import</i>.</div>
         <div class="row" style="margin-top:10px"><button id="impJsonBtn">Restore backup…</button><input type="file" id="impJson" accept=".json" class="hidden"></div>
+      </div>
+      <div class="tsec">
+        <h3>Make a copy of this story</h3>
+        <div class="small">For example for a parallel class. The copy starts with writing paused.</div>
+        <div class="row" style="margin-top:8px"><input id="copyTitle" class="grow" placeholder="Title of the copy"></div>
+        <div class="toggle" style="margin-top:8px"><input type="checkbox" id="copyPassages" checked><label for="copyPassages" style="margin:0;color:var(--ink)">Copy all passages (untick to copy only the teacher's passages, as a fresh start)</label></div>
+        <div class="toggle" style="margin-top:6px"><input type="checkbox" id="copyGroups" checked><label for="copyGroups" style="margin:0;color:var(--ink)">Copy the groups (each gets a new code)</label></div>
+        <div class="row" style="margin-top:8px"><button id="copyStoryBtn" class="primary">⧉ Make copy</button></div>
       </div>
       <div class="tsec">
         <h3>Merge another story into this one</h3>
@@ -539,7 +554,7 @@ let store = null;
 const st = {
   mode:"student",      // student | teacher
   storyId:null, group:null, name:"", code:null,
-  meta:{}, groups:{}, passages:{}, locks:{}, images:{},
+  meta:{}, groups:{}, passages:{}, locks:{}, images:{}, multi:new Set(), gdrag:null,
   stories:{}, codes:{},
   selected:null, editing:null, editingEditable:false,
   view:{x:40,y:40,z:1}, fittedOnce:false,
@@ -632,7 +647,7 @@ function renderStoryPicker(){
   sel.innerHTML = ids.map(id=>`<option value="${esc(id)}" ${id===st.storyId?"selected":""}>${esc(st.stories[id].meta?.title||"Untitled")}</option>`).join("") || `<option>(no stories yet)</option>`;
 }
 function selectTeacherStory(id){
-  st.storyId=id; lsSet("sw-teacher-story", id); st.fittedOnce=false;
+  st.storyId=id; lsSet("sw-teacher-story", id); st.fittedOnce=false; st.multi.clear();
   applyStory(st.stories[id]);
   if (st.storySub) st.storySub();
   st.storySub = store.sub("stories/"+id, v => { if (v) applyStory(v); });
@@ -692,6 +707,7 @@ function render(){
   renderLegend();
   renderCards();
   renderArrows();
+  renderMulti();
   if (st.editing) refreshEditor();
   if (!$("tpanel").classList.contains("hidden")) renderTeacherPanel();
 }
@@ -715,7 +731,8 @@ function renderCards(){
     seen.add(id);
     let el = box.querySelector(`[data-id="${id}"]`);
     if (!el){ el = document.createElement("div"); el.className="card"; el.dataset.id=id; box.appendChild(el); attachCardEvents(el); }
-    if (!(st.drag && st.drag.id===id)){ el.style.left=(p.x||0)+"px"; el.style.top=(p.y||0)+"px"; }
+    if (!(st.drag && st.drag.id===id)){ const lp=livePos(id,p); el.style.left=(lp.x||0)+"px"; el.style.top=(lp.y||0)+"px"; }
+    el.classList.toggle("multi", st.multi.has(id));
     el.style.borderLeftColor = groupColor(p.group);
     const mine = canEditPassage(p);
     el.classList.toggle("mine", mine);
@@ -764,7 +781,10 @@ function renderArrows(){
   g.innerHTML = html;
   const svg=$("arrows"); svg.setAttribute("width",maxX); svg.setAttribute("height",maxY);
 }
-function livePos(id,p){ if (st.drag && st.drag.id===id) return {...p, x:st.drag.x, y:st.drag.y}; return p; }
+function livePos(id,p){
+  if (st.gdrag && st.multi.has(id)) return {...p, x:(p.x||0)+st.gdrag.dx, y:(p.y||0)+st.gdrag.dy};
+  if (st.drag && st.drag.id===id) return {...p, x:st.drag.x, y:st.drag.y}; return p;
+}
 
 /* ============================ pan / zoom / drag ============================ */
 function applyView(){ $("world").style.transform = `translate(${st.view.x}px,${st.view.y}px) scale(${st.view.z})`; }
@@ -788,18 +808,24 @@ function fitView(){
 }
 
 function attachCardEvents(el){
+  el.addEventListener("contextmenu", e=>e.preventDefault());
   el.addEventListener("pointerdown", e=>{
     if (e.button!==0) return;
     e.stopPropagation();
     const id=el.dataset.id, p=st.passages[id]; if(!p) return;
+    if (e.ctrlKey||e.metaKey||e.shiftKey){ e.preventDefault(); toggleMulti(id); return; }
     const w = screenToWorld(e.clientX,e.clientY);
-    st.press = {id, sx:e.clientX, sy:e.clientY, ox:w.x-(p.x||0), oy:w.y-(p.y||0), moved:false, can:canEditPassage(p)};
+    const pr0 = st.press = {id, sx:e.clientX, sy:e.clientY, ox:w.x-(p.x||0), oy:w.y-(p.y||0), wx:w.x, wy:w.y, moved:false, can:canEditPassage(p), group:st.multi.size>1 && st.multi.has(id)};
+    // long press (~0.5 s without moving) = add to / remove from the selection
+    pr0.lp=setTimeout(()=>{ if(st.press===pr0 && !pr0.moved){ pr0.long=true; if(navigator.vibrate) try{navigator.vibrate(30);}catch(_){} toggleMulti(id); } },500);
     el.setPointerCapture(e.pointerId);
   });
   el.addEventListener("pointermove", e=>{
     if (st.pinch) return;
     const pr=st.press; if(!pr || pr.id!==el.dataset.id) return;
     if (!pr.moved && Math.hypot(e.clientX-pr.sx,e.clientY-pr.sy) < 5) return;
+    clearTimeout(pr.lp); if (pr.long) return;
+    if (pr.group && pr.can){ pr.moved=true; const w=screenToWorld(e.clientX,e.clientY); st.gdrag={dx:Math.round(w.x-pr.wx), dy:Math.round(w.y-pr.wy)}; renderCards(); renderArrows(); return; }
     if (!pr.can){
       // not your group's card: dragging it moves the map instead
       if (!pr.moved){ pr.moved=true; pr.vx=st.view.x; pr.vy=st.view.y; if(!pr.warned){ pr.warned=true; const p=st.passages[pr.id]; if(p && st.mode==="student" && p.group!==st.group) toast(`Only ${groupName(p.group)} can move this card.`); } }
@@ -814,7 +840,16 @@ function attachCardEvents(el){
   });
   el.addEventListener("pointerup", async e=>{
     const pr=st.press; st.press=null; if(!pr || pr.id!==el.dataset.id) return;
+    clearTimeout(pr.lp); if (pr.long) return;
+    if (pr.group && pr.moved && st.gdrag){
+      const {dx,dy}=st.gdrag; st.gdrag=null; const upd={}, S=`stories/${st.storyId}/passages`;
+      for (const id of st.multi){ const q=st.passages[id]; if(!q) continue; q.x=(q.x||0)+dx; q.y=(q.y||0)+dy; upd[`${S}/${id}/x`]=q.x; upd[`${S}/${id}/y`]=q.y; }
+      render();
+      try { await store.update(upd); } catch(err){ toast("Could not move these passages."); }
+      return;
+    }
     if (pr.moved && !pr.can) return;
+    if (!pr.moved && st.multi.size){ st.multi.clear(); render(); }
     if (pr.moved && st.drag){
       const {id,x,y}=st.drag; st.drag=null;
       try { await store.update({[`stories/${st.storyId}/passages/${id}/x`]:x, [`stories/${st.storyId}/passages/${id}/y`]:y}); }
@@ -851,11 +886,12 @@ function wireMap(){
   const pend=e=>{ ptrs.delete(e.pointerId); if(ptrs.size<2) st.pinch=null; };
   map.addEventListener("pointerup", pend, true); map.addEventListener("pointercancel", pend, true);
   map.addEventListener("pointerdown", e=>{
-    if (e.target.closest(".card")) return;
+    if (e.target.closest(".card,#multiBar")) return;
     st.pan={sx:e.clientX, sy:e.clientY, vx:st.view.x, vy:st.view.y}; map.classList.add("panning"); map.setPointerCapture(e.pointerId);
   });
   map.addEventListener("pointermove", e=>{ if(!st.pan || st.pinch) return; st.view.x=st.pan.vx+(e.clientX-st.pan.sx); st.view.y=st.pan.vy+(e.clientY-st.pan.sy); applyView(); });
-  const end=()=>{ st.pan=null; map.classList.remove("panning"); };
+  const end=e=>{ const pn=st.pan; st.pan=null; map.classList.remove("panning");
+    if (pn && st.multi.size && e && Math.hypot(e.clientX-pn.sx,e.clientY-pn.sy)<5){ st.multi.clear(); render(); } };
   map.addEventListener("pointerup", end); map.addEventListener("pointercancel", end);
   map.addEventListener("wheel", e=>{ e.preventDefault(); zoomAt(e.deltaY<0?1.1:1/1.1, e.clientX, e.clientY); }, {passive:false});
   map.addEventListener("dblclick", e=>{ if(e.target.closest(".card")) return; if(!canWrite()) return; const w=screenToWorld(e.clientX,e.clientY); newPassage(Math.round(w.x-85), Math.round(w.y-48)); });
@@ -926,6 +962,7 @@ async function openEditor(id){
   $("edEditable").classList.toggle("hidden", !editable);
   $("edReadonly").classList.toggle("hidden", editable);
   $("edDelete").classList.toggle("hidden", !editable || st.meta.start===id);
+  $("edDup").classList.toggle("hidden", !editable || !canWrite());
   $("edGroupRow").classList.toggle("hidden", st.mode!=="teacher");
   clearCheck(); updateCheckBtn();
   if (st.mode==="teacher"){
@@ -1131,6 +1168,80 @@ function addChoice(){
   saveText(st.editing, ta.value); refreshEditor();
 }
 
+/* ---- multi-select (Ctrl/Cmd/Shift + click, or long press) ---- */
+async function toggleMulti(id){
+  const p=st.passages[id]; if(!p) return;
+  if (!canEditPassage(p)){ toast(st.mode==="student" ? "You can only select your group's passages." : ""); return; }
+  if (st.editing) await closeEditor();
+  if (st.multi.has(id)) st.multi.delete(id); else st.multi.add(id);
+  render();
+}
+function clearMulti(){ if(!st.multi.size) return; st.multi.clear(); render(); }
+function renderMulti(){
+  const b=$("multiBar"); if(!b) return;
+  for (const id of [...st.multi]) if(!st.passages[id]) st.multi.delete(id);
+  if (!st.multi.size){ b.classList.add("hidden"); return; }
+  b.innerHTML=`<span class="cnt">${st.multi.size} selected</span>`
+    + (canWrite()?`<button data-m="dup" title="Copy the selected passages (links between them point to the copies)">⧉ Duplicate</button>`:"")
+    + `<button data-m="del" class="danger" title="Delete the selected passages">🗑 Delete</button>`
+    + (st.mode==="teacher"?`<select data-m="grp" title="Give the selected passages to a group"><option value="">Give to…</option><option value="${TEACHER_GROUP}">Teacher</option>${Object.entries(st.groups).map(([g,v])=>`<option value="${esc(g)}">${esc(v.name)}</option>`).join("")}</select>`:"")
+    + `<button data-m="clear" title="Clear the selection (Esc)">✕</button>`;
+  b.classList.remove("hidden");
+  b.querySelector('[data-m="dup"]')?.addEventListener("click",dupMulti);
+  b.querySelector('[data-m="del"]').onclick=delMulti;
+  b.querySelector('[data-m="clear"]').onclick=clearMulti;
+  const gs=b.querySelector('[data-m="grp"]'); if(gs) gs.onchange=()=>{ if(gs.value) groupMulti(gs.value); };
+}
+async function dupMulti(){
+  const ids=[...st.multi].filter(i=>st.passages[i]); if(!ids.length) return;
+  if (!canWrite()){ toast("Writing is paused."); return; }
+  const S=`stories/${st.storyId}`, upd={}, made={};
+  const taken=new Set(Object.values(st.passages).map(p=>p.title)), tmap={};
+  for (const i of ids){ const t=st.passages[i].title; const nt=mergeTitle(t,taken); taken.add(nt); tmap[t]=nt; }
+  for (const i of ids){
+    const p=st.passages[i];
+    let text=remapLinks(p.text,tmap).replace(IMG_RE,(f,k)=>{ const im=st.images[k]; if(!im) return f; const ni="i"+Date.now().toString(36)+Math.random().toString(36).slice(2,6); upd[`${S}/images/${ni}`]={...im,at:Date.now()}; return `{{img:${ni}}}`; });
+    const nid=pid(); made[nid]={title:tmap[p.title], text, group:p.group, x:(p.x||0)+60, y:(p.y||0)+140, by:st.name, at:Date.now()};
+    upd[`${S}/passages/${nid}`]=made[nid];
+  }
+  try { await store.update(upd); Object.assign(st.passages,made); st.multi=new Set(Object.keys(made)); render(); toast(`${ids.length} passage${ids.length===1?"":"s"} copied – the copies are now selected. Drag them where you want them.`); }
+  catch(e){ console.error(e); toast("Could not copy them."); }
+}
+async function delMulti(){
+  let ids=[...st.multi].filter(i=>st.passages[i]);
+  const skipStart=ids.includes(st.meta.start); ids=ids.filter(i=>i!==st.meta.start);
+  const busy=ids.filter(i=>{ const l=lockOf(i); return l && l.uid!==store.uid; }); ids=ids.filter(i=>!busy.includes(i));
+  if (!ids.length){ toast(skipStart?"The start passage can't be deleted.":"Someone is writing in those passages right now."); return; }
+  const note=(skipStart?"\n(The start passage stays.)":"")+(busy.length?`\n(${busy.length} passage(s) someone is writing in right now stay.)`:"");
+  if (!confirm(`Delete ${ids.length} passage${ids.length===1?"":"s"}? This can't be undone.${note}`)) return;
+  const S=`stories/${st.storyId}`, upd={};
+  for (const i of ids){ upd[`${S}/passages/${i}`]=null; imgIds(st.passages[i].text).forEach(k=>{ if(st.images[k]) upd[`${S}/images/${k}`]=null; }); }
+  try { await store.update(upd); ids.forEach(i=>{ delete st.passages[i]; st.multi.delete(i); }); render(); toast("Deleted"); }
+  catch(e){ toast("Could not delete them."); }
+}
+async function groupMulti(g){
+  const ids=[...st.multi].filter(i=>st.passages[i]); const S=`stories/${st.storyId}`, upd={};
+  for (const i of ids){ upd[`${S}/passages/${i}/group`]=g; imgIds(st.passages[i].text).forEach(k=>{ if(st.images[k]) upd[`${S}/images/${k}/group`]=g; }); }
+  try { await store.update(upd); ids.forEach(i=>st.passages[i].group=g); render(); toast(`Given to ${groupName(g)}`); }
+  catch(e){ toast("Could not change the group."); }
+}
+async function duplicatePassage(){
+  const id=st.editing, p=st.passages[id]; if(!p) return;
+  if (!canWrite()){ toast("Writing is paused."); return; }
+  const text=$("edText").value; // include anything typed but not yet saved
+  const nid=pid(), S=`stories/${st.storyId}`, upd={};
+  // pictures get their own copy, so deleting one passage never removes the other's picture
+  const newText=text.replace(IMG_RE,(f,i)=>{
+    const im=st.images[i]; if(!im) return f;
+    const ni="i"+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+    upd[`${S}/images/${ni}`]={...im, at:Date.now()}; return `{{img:${ni}}}`;
+  });
+  const {x,y}=freeSpot((p.x||0)+40,(p.y||0)+130);
+  const np={title:uniqueTitle(p.title), text:newText, group:p.group, x, y, by:st.name, at:Date.now()};
+  upd[`${S}/passages/${nid}`]=np;
+  try { await store.update(upd); st.passages[nid]=np; await openEditor(nid); toast(`Copy made: “${np.title}”. Link to it from another passage.`); }
+  catch(e){ console.error(e); toast("Could not duplicate the passage."); }
+}
 async function deletePassage(){
   const id=st.editing, p=st.passages[id]; if(!p) return;
   if (!confirm(`Delete "${p.title}"? This can't be undone.`)) return;
@@ -1252,6 +1363,7 @@ function renderTeacherPanel(){
   $("tGroups").querySelectorAll("[data-link]").forEach(b=>b.onclick=()=>SW_SHARE.copyLink(b.dataset.link,toast));
   renderChecks();
   renderMergeSrc();
+  $("copyTitle").placeholder = `${st.meta.title||"Story"} (copy)`;
 }
 function renderMergeSrc(){
   const sel=$("mergeSrc"), keep=sel.value;
@@ -1400,6 +1512,27 @@ async function delGroup(g){
   Object.entries(st.passages).forEach(([id,p])=>{ if(p.group===g) upd[`stories/${st.storyId}/passages/${id}/group`]=TEACHER_GROUP; });
   try { await store.update(upd); await refreshCodes(); } catch(e){ toast("Could not remove the group."); }
 }
+async function copyStory(){
+  if (!st.storyId) return;
+  const title=($("copyTitle").value.trim() || `${st.meta.title} (copy)`).slice(0,120);
+  const allPassages=$("copyPassages").checked, withGroups=$("copyGroups").checked;
+  let src; try { src=await store.get(`stories/${st.storyId}`); } catch(e){ src=null; }
+  src = src || {meta:st.meta, groups:st.groups, passages:st.passages, images:st.images};
+  const id="s"+Date.now().toString(36), upd={}, groups={}, passages={}, images={};
+  if (withGroups) for (const [g,v] of Object.entries(src.groups||{})){ groups[g]={...v}; let c; do { c=genCode(); } while (upd[`codes/${c}`]); upd[`codes/${c}`]={story:id, group:g}; }
+  const keepGroup = g => (g===TEACHER_GROUP || (withGroups && groups[g])) ? g : TEACHER_GROUP;
+  for (const [k,p] of Object.entries(src.passages||{})){
+    if (!allPassages && p.group!==TEACHER_GROUP && k!==src.meta?.start) continue;
+    passages[k]={...p, group:keepGroup(p.group)};
+    imgIds(p.text).forEach(i=>{ const im=(src.images||{})[i]; if(im) images[i]={...im, group:keepGroup(im.group)}; });
+  }
+  const meta={...src.meta, title, open:false, ifid:uidGen().toUpperCase(), created:Date.now()};
+  upd[`stories/${id}`]={meta, groups, passages, images};
+  try {
+    await store.update(upd); await refreshCodes(); $("copyTitle").value=""; selectTeacherStory(id);
+    toast(`Copy made: “${title}” – you're now looking at the copy.`);
+  } catch(e){ console.error(e); toast("Could not copy the story."); }
+}
 async function deleteStory(){
   if (!confirm(`Delete the whole story "${st.meta.title}"? Download a backup first! This can't be undone.`)) return;
   const upd={[`stories/${st.storyId}`]:null};
@@ -1511,8 +1644,14 @@ function wireUI(){
   $("imgFile").onchange=e=>{ const f=e.target.files[0]; e.target.value=""; if(f) addImage(f); };
   $("edText").addEventListener("paste",e=>{ const it=[...(e.clipboardData?.items||[])].find(i=>i.type.startsWith("image/")); if(it){ e.preventDefault(); addImage(it.getAsFile()); } });
   $("edDelete").onclick=deletePassage;
+  $("edDup").onclick=duplicatePassage;
   $("edPlay").onclick=async()=>{ const id=st.editing; await closeEditor(); openPlayer(id); };
-  document.addEventListener("keydown",e=>{ if(e.key==="Escape"){ if(!$("player").classList.contains("hidden")) closePlayer(); else if(st.editing) closeEditor(); else if(document.body.classList.contains("projector")) document.body.classList.remove("projector"); } });
+  document.addEventListener("keydown",e=>{
+    if(e.key==="Escape"){ if(!$("player").classList.contains("hidden")) closePlayer(); else if(st.editing) closeEditor(); else if(st.multi.size) clearMulti(); else if(document.body.classList.contains("projector")) document.body.classList.remove("projector"); return; }
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName||"") || st.editing) return;
+    if ((e.key==="Delete"||e.key==="Backspace") && st.multi.size){ e.preventDefault(); delMulti(); }
+    if ((e.key==="d"||e.key==="D") && (e.ctrlKey||e.metaKey) && st.multi.size){ e.preventDefault(); dupMulti(); }
+  });
   // player
   $("pClose").onclick=closePlayer;
   $("pTts").onclick=toggleTts;
@@ -1533,6 +1672,7 @@ function wireUI(){
   $("impJsonBtn").onclick=()=>$("impJson").click();
   $("impJson").onchange=e=>{ if(e.target.files[0]) importJson(e.target.files[0]); e.target.value=""; };
   $("delStoryBtn").onclick=deleteStory;
+  $("copyStoryBtn").onclick=copyStory;
   $("mergeBtn").onclick=mergeStory;
   $("tSignOut").onclick=()=>$("leaveBtn").click();
   window.addEventListener("pagehide",()=>{ if(st.editing && st.editingEditable){ const t=$("edText").value; if(st.passages[st.editing] && t!==st.passages[st.editing].text) saveText.flush(st.editing,t); } });
