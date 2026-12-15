@@ -103,7 +103,7 @@ body.projector #multiBar{display:none!important}
 /* Teacher */
 .tsec{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:12px}
 .tsec h3{margin:0 0 8px;font-size:14px}
-.grp{display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px dashed #eee}
+.grp{display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px dashed #eee;flex-wrap:wrap} .grp b.grow{flex:1 1 60%}
 .grp:last-child{border-bottom:0}
 .code{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:700;letter-spacing:.08em;background:#f1f1f1;border-radius:6px;padding:2px 7px}
 .issue{font-size:13px;padding:3px 0}
@@ -1408,9 +1408,10 @@ function renderTeacherPanel(){
     const n = Object.values(st.passages).filter(p=>p.group===g).length;
     return `<div class="grp"><span class="sw" style="width:14px;height:14px;border-radius:4px;background:${esc(v.color)}"></span><b class="grow">${esc(v.name)}</b><span class="small">${n} passages</span>`
       + (c.length?c.map(k=>`<span class="code">${esc(k)}</span><button data-qr="${esc(k)}" data-gname="${esc(v.name)}" title="Show QR code for this group">▦</button><button data-link="${esc(k)}" title="Copy direct link for this group">🔗</button>`).join(" "):`<span class="small">no code</span>`)
-      + `<button data-newcode="${esc(g)}" title="Make a new code (old one stops working)">↻</button><button class="danger" data-delgroup="${esc(g)}" title="Remove group">✕</button></div>`;
+      + `<button data-rengroup="${esc(g)}" title="Rename this group (code and passages stay the same)">✎</button><button data-newcode="${esc(g)}" title="Make a new code (old one stops working)">↻</button><button class="danger" data-delgroup="${esc(g)}" title="Remove group">✕</button></div>`;
   }).join("") || `<div class="small">No groups yet.</div>`;
   $("tGroups").querySelectorAll("[data-newcode]").forEach(b=>b.onclick=()=>newCode(b.dataset.newcode));
+  $("tGroups").querySelectorAll("[data-rengroup]").forEach(b=>b.onclick=()=>renameGroup(b.dataset.rengroup));
   $("tGroups").querySelectorAll("[data-delgroup]").forEach(b=>b.onclick=()=>delGroup(b.dataset.delgroup));
   $("tGroups").querySelectorAll("[data-qr]").forEach(b=>b.onclick=()=>SW_SHARE.show({title:st.meta.title||"StoryWeaver", sub:b.dataset.gname+" – scan to join, then type your first name", code:b.dataset.qr, toast}));
   $("tGroups").querySelectorAll("[data-link]").forEach(b=>b.onclick=()=>SW_SHARE.copyLink(b.dataset.link,toast));
@@ -1550,6 +1551,15 @@ async function addGroup(){
   const code=genCode();
   try { await store.update({[`stories/${st.storyId}/groups/${g}`]:{name,color}, [`codes/${code}`]:{story:st.storyId, group:g}}); $("newGroupName").value=""; await refreshCodes(); }
   catch(e){ console.error(e); toast("Could not add the group."); }
+}
+/* Changes only the name: the group's id, code, colour and passages stay as they are */
+async function renameGroup(g){
+  const old=st.groups[g]?.name || "";
+  const name=prompt("New name for this group (the code and passages stay the same):", old)?.trim().slice(0,60);
+  if (!name || name===old) return;
+  if (Object.entries(st.groups).some(([k,v])=>k!==g && v.name===name)) return toast("Another group already has that name.");
+  try { await store.update({[`stories/${st.storyId}/groups/${g}/name`]:name}); toast("Group renamed."); }
+  catch(e){ console.error(e); toast("Could not rename the group."); }
 }
 async function newCode(g){
   if (!confirm("Make a new code for this group? The old code will stop working.")) return;
