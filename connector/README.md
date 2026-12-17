@@ -6,8 +6,8 @@ A small MCP server (`worker.js`) that runs on Cloudflare Workers (free plan) and
 - show contributions per group and per student
 - read and set the teacher's feedback checklist
 - add, list and remove feedback notes on passages
-
-It never changes students' text.
+- create, edit and delete passages (renaming updates links), stories and groups
+- change every Teacher-panel setting (writing open/paused, start passage, read-aloud, pictures, "Check my writing", feedback visibility, checklist)
 
 ## Setup
 

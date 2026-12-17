@@ -1,9 +1,9 @@
 /* =====================================================================
    StoryWeaver connector for Claude (MCP server on a Cloudflare Worker)
 
-   Lets Claude read StoryWeaver stories, see who wrote what, read the
-   teacher's checklist and leave feedback notes on passages. It never
-   changes the students' text.
+   Lets Claude read StoryWeaver stories, see who wrote what, leave
+   feedback notes, and create/edit/delete stories, passages and groups
+   and change every Teacher-panel setting.
 
    Secrets (Cloudflare → Worker → Settings → Variables and Secrets):
      CONNECTOR_TOKEN   long random string; the connector URL is
@@ -105,6 +105,47 @@ function readingOrder(s) {
   const unreachable = Object.keys(s.passages).filter((id) => !seen.has(id)).sort((a, b) => (s.passages[a].title || "").localeCompare(s.passages[b].title || ""));
   return { order, unreachable, byTitle };
 }
+const COLORS = ["#2f5d8a", "#c2410c", "#15803d", "#7e22ce", "#be185d", "#0e7490", "#a16207", "#4d7c0f", "#b91c1c", "#4338ca"];
+const WORDS = ["FOX", "OWL", "BEAR", "WOLF", "LYNX", "HAWK", "DEER", "SEAL", "CROW", "MOLE", "FROG", "CRAB", "DOVE", "GOAT", "LION", "PUMA", "YAK", "EEL", "BAT", "ELK"];
+const newPid = () => "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+async function codesFor(db, storyId) {
+  return Object.entries((await db.get("codes")) || {}).filter(([, c]) => c && c.story === storyId);
+}
+async function genCode(db) {
+  const all = (await db.get("codes", "&shallow=true")) || {};
+  for (let i = 0; i < 80; i++) { const c = WORDS[Math.floor(Math.random() * WORDS.length)] + (2 + Math.floor(Math.random() * 8)); if (!all[c]) return c; }
+  return "G" + Math.random().toString(36).slice(2, 6).toUpperCase();
+}
+function checkTitle(t) {
+  t = String(t || "").trim().replace(/\s+/g, " ");
+  if (!t) throw new Error("A passage needs a title.");
+  if (t.length > 80) throw new Error(`Title too long (max 80): "${t}"`);
+  if (/[\[\]]|->|<-|\|/.test(t)) throw new Error(`Titles can't contain [ ] | -> or <- : "${t}"`);
+  return t;
+}
+function checkText(t) {
+  t = String(t ?? "");
+  if (t.length > 8000) throw new Error("Passage text is too long (max 8000 characters).");
+  return t;
+}
+function renameLinks(text, oldT, newT) {
+  return (text || "").replace(LINK_RE, (full, inner) => {
+    const l = parseLink(inner);
+    if (l.target !== oldT) return full;
+    let i = inner.lastIndexOf("->");
+    if (i >= 0) return `[[${l.label}->${newT}]]`;
+    if (inner.indexOf("<-") >= 0) return `[[${newT}<-${l.label}]]`;
+    if (inner.lastIndexOf("|") >= 0) return `[[${l.label}|${newT}]]`;
+    return `[[${newT}]]`;
+  });
+}
+const lockedBy = (lock) => (lock && Date.now() - (lock.at || 0) < 45000 ? lock.name || "someone" : null);
+/* Find a free spot on the map near (x, y), like the app does */
+function freeSpot(taken, x, y) {
+  const nx = x, ny = y; let tries = 0;
+  while (taken.some((p) => Math.abs(p.x - x) < 180 && Math.abs(p.y - y) < 106) && tries < 60) { y += 120; tries++; if (tries % 5 === 0) { x += 200; y = ny; } }
+  return { x, y };
+}
 const fbList = (s, pid) => Object.entries(s.feedback[pid] || {}).sort((a, b) => (a[1].at || 0) - (b[1].at || 0));
 const day = (t) => (t ? new Date(t).toISOString().slice(0, 10) : "");
 
@@ -145,7 +186,9 @@ const TOOLS = [
       const out = [];
       out.push(`# ${s.meta.title || "Untitled"} (id ${s.id})`);
       out.push(`Writing: ${s.meta.open ? "open" : "paused"} · Start passage: ${s.passages[s.meta.start]?.title || "(not set)"} · Students see feedback: ${s.meta.feedback === false ? "no" : "yes"}`);
-      out.push(`Groups: ${Object.values(s.groups).map((g) => g.name).join(", ") || "none"}`);
+      const codes = await codesFor(db, s.id);
+      out.push(`Groups: ${Object.entries(s.groups).map(([g, v]) => `${v.name} (code ${codes.filter((c) => c[1].group === g).map((c) => c[0]).join("/") || "none"})`).join(", ") || "none"}`);
+      out.push(`Settings: tts=${s.meta.tts === true} · student pictures=${s.meta.images !== false} · "Check my writing"=${s.meta.grammar === true}`);
       out.push(`\n## Teacher's checklist\n${s.meta.criteria ? s.meta.criteria : "(none set – the teacher can add one in the Teacher panel, or with set_checklist)"}`);
       const issues = [];
       const show = (id, unreach) => {
@@ -154,7 +197,7 @@ const TOOLS = [
         const ls = linksOf(p.text);
         const contrib = Object.values(p.contrib || {}).sort((x, y) => (y.w || 0) - (x.w || 0)).map((c) => `${c.name} +${c.w || 0} words`).join(", ");
         out.push(`\n### "${p.title}" [id ${id}]${unreach ? " (UNREACHABLE – no choice leads here)" : ""}`);
-        out.push(`Group: ${gName(s, p.group)} · created by ${p.by || "?"} · ${words(p.text)} words${contrib ? ` · writers: ${contrib}` : ""}`);
+        out.push(`Group: ${gName(s, p.group)} · created by ${p.by || "?"} · ${words(p.text)} words${contrib ? ` · writers: ${contrib}` : ""} · map position x=${p.x}, y=${p.y}`);
         out.push(proseOf(p.text) || "(empty)");
         if (ls.length) out.push("Choices:\n" + ls.map((l) => `  → "${l.label}" ⇒ ${l.target}${byTitle[l.target] ? "" : " (BROKEN: no such passage)"}`).join("\n"));
         else out.push("Choices: none (this is an ending)");
@@ -314,6 +357,245 @@ const TOOLS = [
       return "Checklist saved.";
     },
   },
+
+  /* ----------------------------- writing ----------------------------- */
+  {
+    name: "add_passages",
+    description: "Create one or more passages in a story (e.g. to build a story tree from text the teacher pasted, or to add new branches). Links are written in the text as [[What the reader clicks->Passage title]]; passages that links point to but that don't exist yet are created empty for the same group, as the app does. If x/y are left out, passages are laid out to the right of the passage that links to them. Titles must be unique in the story.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        story: { type: "string" },
+        passages: {
+          type: "array", minItems: 1,
+          items: {
+            type: "object",
+            properties: {
+              title: { type: "string" },
+              text: { type: "string", description: "Passage text with [[label->Target]] links" },
+              group: { type: "string", description: "Group name that owns it (students can only edit their own group's passages). Default: Teacher" },
+              x: { type: "number" }, y: { type: "number" },
+            },
+            required: ["title"],
+          },
+        },
+        create_missing_targets: { type: "boolean", description: "Create empty passages for link targets that don't exist (default true)" },
+      },
+      required: ["story", "passages"],
+    },
+    async run(db, a) {
+      const s = await loadStory(db, await resolveStory(db, a.story));
+      const titles = new Map(Object.entries(s.passages).map(([id, p]) => [p.title, id]));
+      const pos = Object.values(s.passages).map((p) => ({ x: +p.x || 0, y: +p.y || 0 }));
+      const made = {}, order = [];
+      const add = (title, text, group, x, y) => {
+        const id = newPid(); made[id] = { title, text, group, x, y, by: "Claude", at: Date.now() }; titles.set(title, id); order.push(id); return id;
+      };
+      for (const p of a.passages) {
+        const title = checkTitle(p.title);
+        if (titles.has(title)) throw new Error(`A passage called "${title}" already exists – use edit_passage to change it.`);
+        add(title, checkText(p.text), p.group ? findGroup(s, p.group) : TEACHER_GROUP, p.x, p.y);
+      }
+      if (a.create_missing_targets !== false)
+        for (const id of [...order]) for (const l of linksOf(made[id].text)) if (!titles.has(l.target)) add(checkTitle(l.target), "", made[id].group, undefined, undefined);
+      // layout: place unpositioned passages right of whichever passage links to them
+      const all = { ...s.passages, ...made };
+      const parentOf = {};
+      for (const [id, p] of Object.entries(all)) for (const l of linksOf(p.text)) { const t = titles.get(l.target); if (t && made[t] && !parentOf[t] && t !== id) parentOf[t] = id; }
+      const place = (id, depth = 0) => {
+        const p = made[id];
+        if (Number.isFinite(p.x) && Number.isFinite(p.y)) return;
+        const par = parentOf[id] && depth < 50 ? all[parentOf[id]] : null;
+        if (par && made[parentOf[id]]) place(parentOf[id], depth + 1);
+        const base = par && Number.isFinite(+par.x) ? { x: +par.x + 260, y: +par.y } : { x: Math.max(80, ...pos.map((q) => q.x)) + 260, y: 200 };
+        const sp = freeSpot(pos, base.x, base.y); p.x = sp.x; p.y = sp.y; pos.push(sp);
+      };
+      order.forEach((id) => place(id));
+      const upd = {};
+      for (const id of order) upd[id] = made[id];
+      await db.patch(`stories/${s.id}/passages`, upd);
+      return `Created ${order.length} passage(s): ${order.map((id) => `"${made[id].title}" (${gName(s, made[id].group)})`).join(", ")}`;
+    },
+  },
+  {
+    name: "edit_passage",
+    description: "Change a passage: its text, title, owning group or map position. Renaming also updates every link that points to it. Students are graded on their own English, so only change student-written text when the teacher asks for it. Refuses if a student is editing that passage right now, unless force is true.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        story: { type: "string" }, passage: { type: "string", description: "Passage title or id" },
+        text: { type: "string" }, title: { type: "string", description: "New title" },
+        group: { type: "string", description: "New owning group name, or 'Teacher'" },
+        x: { type: "number" }, y: { type: "number" },
+        force: { type: "boolean" },
+      },
+      required: ["story", "passage"],
+    },
+    async run(db, a) {
+      const s = await loadStory(db, await resolveStory(db, a.story));
+      const id = findPassage(s, a.passage), p = s.passages[id];
+      const who = lockedBy(await db.get(`stories/${s.id}/locks/${id}`));
+      if (who && !a.force) return `"${p.title}" is open for editing by ${who} right now. Try again in a minute, or use force (their next save may overwrite this).`;
+      const P = `${id}`, upd = {}, done = [];
+      if (a.text !== undefined) { upd[`${P}/text`] = checkText(a.text); done.push("text"); }
+      if (a.group !== undefined) { upd[`${P}/group`] = findGroup(s, a.group); done.push("group"); }
+      if (a.x !== undefined) { upd[`${P}/x`] = +a.x; done.push("x"); }
+      if (a.y !== undefined) { upd[`${P}/y`] = +a.y; done.push("y"); }
+      if (a.title !== undefined) {
+        const nt = checkTitle(a.title);
+        if (nt !== p.title) {
+          if (Object.entries(s.passages).some(([k, q]) => k !== id && q.title === nt)) throw new Error(`Another passage is already called "${nt}".`);
+          upd[`${P}/title`] = nt; done.push("title");
+          for (const [k, q] of Object.entries(s.passages)) {
+            const src = k === id && upd[`${P}/text`] !== undefined ? upd[`${P}/text`] : q.text;
+            const nt2 = renameLinks(src, p.title, nt);
+            if (nt2 !== src) upd[`${k}/text`] = nt2;
+          }
+        }
+      }
+      if (!done.length) return "Nothing to change.";
+      await db.patch(`stories/${s.id}/passages`, upd);
+      return `Updated "${p.title}": ${done.join(", ")}.`;
+    },
+  },
+  {
+    name: "delete_passages",
+    description: "Delete passages (with their pictures and feedback). Links pointing to them stay in the other passages and show up as broken. Only when the teacher asks.",
+    inputSchema: {
+      type: "object",
+      properties: { story: { type: "string" }, passages: { type: "array", items: { type: "string" }, minItems: 1, description: "Passage titles or ids" } },
+      required: ["story", "passages"],
+    },
+    annotations: { destructiveHint: true },
+    async run(db, a) {
+      const s = await loadStory(db, await resolveStory(db, a.story));
+      const upd = {}, names = [];
+      for (const ref of a.passages) {
+        const id = findPassage(s, ref);
+        if (id === s.meta.start) throw new Error(`"${s.passages[id].title}" is the start passage – set another start first.`);
+        upd[`passages/${id}`] = null; upd[`feedback/${id}`] = null; upd[`locks/${id}`] = null;
+        [...(s.passages[id].text || "").matchAll(IMG_RE)].forEach((m) => (upd[`images/${m[1]}`] = null));
+        names.push(s.passages[id].title);
+      }
+      await db.patch(`stories/${s.id}`, upd);
+      return `Deleted: ${names.join(", ")}`;
+    },
+  },
+  {
+    name: "update_story_settings",
+    description: "Change a story's settings – the same switches as the Teacher panel. Only the fields given are changed.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        story: { type: "string" },
+        title: { type: "string" },
+        start_passage: { type: "string", description: "Title or id of the passage the story starts at" },
+        students_can_write: { type: "boolean", description: "Open (true) or pause (false) writing" },
+        read_aloud: { type: "boolean", description: "Read-aloud button in Play mode" },
+        students_can_add_pictures: { type: "boolean" },
+        check_my_writing: { type: "boolean", description: "LanguageTool 'Check my writing' button for students" },
+        students_see_feedback: { type: "boolean" },
+        checklist: { type: "string", description: "Feedback checklist, one point per line" },
+      },
+      required: ["story"],
+    },
+    async run(db, a) {
+      const s = await loadStory(db, await resolveStory(db, a.story));
+      const m = {}, done = [];
+      const map = { title: "title", students_can_write: "open", read_aloud: "tts", students_can_add_pictures: "images", check_my_writing: "grammar", students_see_feedback: "feedback", checklist: "criteria" };
+      for (const [k, f] of Object.entries(map)) if (a[k] !== undefined) { m[f] = typeof a[k] === "string" ? a[k].trim() || null : a[k]; done.push(`${k} → ${a[k]}`); }
+      if (m.title === null) throw new Error("The title can't be empty.");
+      if (a.start_passage !== undefined) { m.start = findPassage(s, a.start_passage); done.push(`start → ${s.passages[m.start].title}`); }
+      if (!done.length) return "Nothing to change.";
+      await db.patch(`stories/${s.id}/meta`, m);
+      return `"${s.meta.title}": ${done.join("; ")}`;
+    },
+  },
+  {
+    name: "create_story",
+    description: "Create a new story with a Start passage. Writing starts paused. Add groups with add_group.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string" },
+        start_text: { type: "string", description: "Text of the Start passage (with [[label->Target]] links). Missing targets are created empty." },
+      },
+      required: ["title"],
+    },
+    async run(db, a) {
+      const id = "s" + Date.now().toString(36), sp = newPid();
+      const text = checkText(a.start_text ?? "Write the opening of the story here.\n\n[[First choice->Choice A]]\n[[Second choice->Choice B]]");
+      const passages = { [sp]: { title: "Start", text, group: TEACHER_GROUP, x: 80, y: 200, by: "Claude", at: Date.now() } };
+      let y = 60;
+      for (const l of linksOf(text)) if (l.target !== "Start" && !Object.values(passages).some((p) => p.title === l.target)) { passages[newPid()] = { title: checkTitle(l.target), text: "", group: TEACHER_GROUP, x: 380, y, by: "Claude", at: Date.now() }; y += 140; }
+      await db.put(`stories/${id}`, { meta: { title: String(a.title).trim() || "Untitled", open: false, start: sp, ifid: crypto.randomUUID().toUpperCase(), created: Date.now() }, groups: {}, passages });
+      return `Created story "${a.title}" (id ${id}) with ${Object.keys(passages).length} passage(s). Writing is paused.`;
+    },
+  },
+  {
+    name: "delete_story",
+    description: "Delete a whole story and its group codes. Cannot be undone. Only when the teacher explicitly asks; confirm must be the story's exact title.",
+    inputSchema: { type: "object", properties: { story: { type: "string" }, confirm: { type: "string", description: "The story's exact title" } }, required: ["story", "confirm"] },
+    annotations: { destructiveHint: true },
+    async run(db, a) {
+      const id = await resolveStory(db, a.story);
+      const meta = (await db.get(`stories/${id}/meta`)) || {};
+      if (a.confirm !== meta.title) throw new Error(`To delete, confirm must be exactly "${meta.title}".`);
+      const upd = { [`stories/${id}`]: null };
+      (await codesFor(db, id)).forEach(([k]) => (upd[`codes/${k}`] = null));
+      await db.patch("", upd);
+      return `Deleted "${meta.title}".`;
+    },
+  },
+  {
+    name: "add_group",
+    description: "Add a group to a story and give it a join code.",
+    inputSchema: { type: "object", properties: { story: { type: "string" }, name: { type: "string" } }, required: ["story", "name"] },
+    async run(db, a) {
+      const s = await loadStory(db, await resolveStory(db, a.story));
+      const name = String(a.name).trim().slice(0, 60);
+      if (Object.values(s.groups).some((g) => g.name === name)) throw new Error(`There is already a group called "${name}".`);
+      const g = "g" + Date.now().toString(36) + Math.random().toString(36).slice(2, 4), code = await genCode(db);
+      await db.patch("", { [`stories/${s.id}/groups/${g}`]: { name, color: COLORS[Object.keys(s.groups).length % COLORS.length] }, [`codes/${code}`]: { story: s.id, group: g } });
+      return `Added "${name}" with join code ${code}.`;
+    },
+  },
+  {
+    name: "update_group",
+    description: "Rename a group, give it a new join code (the old one stops working), or remove it (its code stops working and its passages move to the teacher).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        story: { type: "string" }, group: { type: "string" },
+        rename_to: { type: "string" }, new_code: { type: "boolean" }, remove: { type: "boolean" },
+      },
+      required: ["story", "group"],
+    },
+    annotations: { destructiveHint: true },
+    async run(db, a) {
+      const s = await loadStory(db, await resolveStory(db, a.story));
+      const g = findGroup(s, a.group);
+      if (g === TEACHER_GROUP) throw new Error("The Teacher group can't be changed.");
+      const codes = (await codesFor(db, s.id)).filter(([, c]) => c.group === g).map(([k]) => k);
+      const upd = {}, done = [];
+      if (a.remove) {
+        upd[`stories/${s.id}/groups/${g}`] = null;
+        codes.forEach((k) => (upd[`codes/${k}`] = null));
+        let n = 0; for (const [id, p] of Object.entries(s.passages)) if (p.group === g) { upd[`stories/${s.id}/passages/${id}/group`] = TEACHER_GROUP; n++; }
+        done.push(`removed ${s.groups[g].name} (${n} passages moved to Teacher)`);
+      } else {
+        if (a.rename_to) {
+          const nm = String(a.rename_to).trim().slice(0, 60);
+          if (Object.entries(s.groups).some(([k, v]) => k !== g && v.name === nm)) throw new Error(`Another group is already called "${nm}".`);
+          upd[`stories/${s.id}/groups/${g}/name`] = nm; done.push(`renamed to ${nm}`);
+        }
+        if (a.new_code) { codes.forEach((k) => (upd[`codes/${k}`] = null)); const c = await genCode(db); upd[`codes/${c}`] = { story: s.id, group: g }; done.push(`new code ${c} (old: ${codes.join("/") || "none"})`); }
+      }
+      if (!done.length) return "Nothing to change.";
+      await db.patch("", upd);
+      return done.join("; ");
+    },
+  },
 ];
 
 /* ------------------------------ MCP glue ------------------------------ */
@@ -330,7 +612,7 @@ async function handleRpc(msg, env) {
         protocolVersion: v,
         capabilities: { tools: {} },
         serverInfo: SERVER,
-        instructions: "StoryWeaver is Brandon Archer's collaborative choose-your-own-adventure writing app for his EFL classes (grades 9–10). Students write in groups and use only first names. Read stories with get_story, see contributions with story_stats, and give feedback with add_feedback. Students are graded on their own English, so never rewrite their text: flag problems (especially wrong-but-real words like form/from, there/their) and give hints. When asked to check a story, use the teacher's checklist from get_story.",
+        instructions: "StoryWeaver is Brandon Archer's collaborative choose-your-own-adventure writing app for his EFL classes (grades 9–10). Students write in groups and use only first names. Read stories with get_story, see contributions with story_stats, give feedback with add_feedback, and change stories, passages, groups and settings with the other tools. Students are graded on their own English: when checking their writing, flag problems with add_feedback (especially wrong-but-real words like form/from, there/their) and give hints, and only edit student-written text when the teacher asks. When asked to check a story, use the teacher's checklist from get_story.",
       });
     }
     case "ping": return rpcResult(id, {});
