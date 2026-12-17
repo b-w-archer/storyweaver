@@ -31,6 +31,16 @@
             ".validate": "newData.hasChildren(['data', 'group']) && newData.child('data').isString() && newData.child('data').val().beginsWith('data:image/') && newData.child('data').val().length < 400000"
           }
         },
+        "feedback": {
+          "$p": {
+            "$f": {
+              "done": {
+                ".write": "auth != null && data.parent().exists() && root.child('members').child(auth.uid).exists() && root.child('codes').child(root.child('members').child(auth.uid).val()).child('story').val() === $s && root.child('stories').child($s).child('passages').child($p).child('group').val() === root.child('codes').child(root.child('members').child(auth.uid).val()).child('group').val()",
+                ".validate": "!newData.exists() || (newData.hasChildren(['at']) && newData.child('at').isNumber())"
+              }
+            }
+          }
+        },
         "locks": {
           "$p": {
             ".write": "auth != null && root.child('members').child(auth.uid).exists() && root.child('codes').child(root.child('members').child(auth.uid).val()).child('story').val() === $s && root.child('stories').child($s).child('passages').child($p).child('group').val() === root.child('codes').child(root.child('members').child(auth.uid).val()).child('group').val()",
