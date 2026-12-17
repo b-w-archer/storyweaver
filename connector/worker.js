@@ -202,7 +202,7 @@ const TOOLS = [
         if (ls.length) out.push("Choices:\n" + ls.map((l) => `  → "${l.label}" ⇒ ${l.target}${byTitle[l.target] ? "" : " (BROKEN: no such passage)"}`).join("\n"));
         else out.push("Choices: none (this is an ending)");
         const f = fbList(s, id);
-        if (f.length) out.push("Feedback already given:\n" + f.map(([k, n]) => `  - [${k}] ${n.done ? "DONE" : "open"}${n.about ? ` (${n.about})` : ""}${n.quote ? ` “${n.quote}”` : ""}: ${n.note} — ${n.by || "Teacher"}`).join("\n"));
+        if (f.length) out.push("Feedback already given:\n" + f.map(([k, n]) => `  - [${k}] ${n.done ? (n.done.accepted ? "ACCEPTED" : n.done.rejected ? "REJECTED" : "DONE") : "open"}${n.about ? ` (${n.about})` : ""}${n.quote ? ` “${n.quote}”` : ""}${n.suggestion ? ` ⇒ “${n.suggestion}”` : ""}: ${n.note} — ${n.by || "Teacher"}`).join("\n"));
         if (!(p.text || "").trim()) issues.push(`"${p.title}" is empty`);
         ls.filter((l) => !byTitle[l.target]).forEach((l) => issues.push(`"${p.title}" links to missing passage "${l.target}"`));
       };
@@ -245,7 +245,7 @@ const TOOLS = [
   },
   {
     name: "add_feedback",
-    description: "Leave feedback notes on passages. Students see each note next to their passage (with the quoted words highlighted) and tick it off when they've fixed it. Never rewrite the student's text for them: point at the problem and give a hint or a question so they fix it themselves. Keep notes short and in simple English (students are EFL learners, grades 9–10). Several notes can be added in one call.",
+    description: "Leave feedback notes on passages. Students see each note next to their passage (with the quoted words highlighted) and tick it off when they've fixed it. A note can carry a suggestion (a corrected version of the quoted words) that the student can accept or reject with one click; the student's text only changes if they accept. Keep notes short and in simple English (students are EFL learners, grades 9–10). Several notes can be added in one call.",
     inputSchema: {
       type: "object",
       properties: {
@@ -258,7 +258,8 @@ const TOOLS = [
             properties: {
               passage: { type: "string", description: "Passage title or id" },
               note: { type: "string", description: "The feedback, e.g. 'Did you mean “from”? Check this word.'" },
-              quote: { type: "string", description: "Optional: the exact words from the passage the note is about (shown highlighted)" },
+              quote: { type: "string", description: "Optional: the exact words from the passage the note is about (shown highlighted). Copy them character for character." },
+              suggestion: { type: "string", description: "Optional (needs quote): a corrected/polished version of the quoted words. Students see a 'Use suggestion' button that swaps quote → suggestion in their text, or 'No thanks'. Keep the student's ideas and voice; fix the English, don't add new content." },
               about: { type: "string", description: "Optional: short label, usually the checklist point, e.g. 'Real choices' or 'Wrong word'" },
             },
             required: ["passage", "note"],
@@ -278,6 +279,7 @@ const TOOLS = [
         const v = { note, by: "Claude", at: Date.now() };
         if (n.quote) { v.quote = String(n.quote).slice(0, 200); if (!(s.passages[pid].text || "").includes(n.quote)) warn.push(`Quote “${n.quote}” not found word-for-word in "${s.passages[pid].title}" (saved anyway).`); }
         if (n.about) v.about = String(n.about).slice(0, 60);
+        if (n.suggestion) { if (!n.quote) warn.push(`Suggestion for "${s.passages[pid].title}" ignored: it needs a quote to replace.`); else v.suggestion = String(n.suggestion).slice(0, 600); }
         const k = fid(); upd[`${pid}/${k}`] = v; done.push(`"${s.passages[pid].title}" [${k}]`);
       }
       if (done.length) await db.patch(`stories/${s.id}/feedback`, upd);
@@ -306,7 +308,7 @@ const TOOLS = [
         const f = fbList(s, pid).filter(([, n]) => st === "all" || (st === "done") === !!n.done);
         if (!f.length) continue;
         out.push(`"${p.title}" (${gName(s, p.group)}):`);
-        f.forEach(([k, n]) => out.push(`  - [${k}] ${n.done ? `DONE${n.done.name ? " by " + n.done.name : ""}` : "open"}${n.about ? ` (${n.about})` : ""}${n.quote ? ` “${n.quote}”` : ""}: ${n.note} — ${n.by || "Teacher"}`));
+        f.forEach(([k, n]) => out.push(`  - [${k}] ${n.done ? `${n.done.accepted ? "ACCEPTED" : n.done.rejected ? "REJECTED" : "DONE"}${n.done.name ? " by " + n.done.name : ""}` : "open"}${n.about ? ` (${n.about})` : ""}${n.quote ? ` “${n.quote}”` : ""}${n.suggestion ? ` ⇒ “${n.suggestion}”` : ""}: ${n.note} — ${n.by || "Teacher"}`));
       }
       return out.join("\n") || "No matching feedback notes.";
     },
@@ -612,7 +614,7 @@ async function handleRpc(msg, env) {
         protocolVersion: v,
         capabilities: { tools: {} },
         serverInfo: SERVER,
-        instructions: "StoryWeaver is Brandon Archer's collaborative choose-your-own-adventure writing app for his EFL classes (grades 9–10). Students write in groups and use only first names. Read stories with get_story, see contributions with story_stats, give feedback with add_feedback, and change stories, passages, groups and settings with the other tools. Students are graded on their own English: when checking their writing, flag problems with add_feedback (especially wrong-but-real words like form/from, there/their) and give hints, and only edit student-written text when the teacher asks. When asked to check a story, use the teacher's checklist from get_story.",
+        instructions: "StoryWeaver is Brandon Archer's collaborative choose-your-own-adventure writing app for his EFL classes (grades 9–10). Students write in groups and use only first names. Read stories with get_story, see contributions with story_stats, give feedback with add_feedback, and change stories, passages, groups and settings with the other tools. Students are graded on their own English: when checking their writing, flag problems with add_feedback (especially wrong-but-real words like form/from, there/their), with a hint and, where useful, a polished version of the sentence as a suggestion the student can accept or reject; only edit student-written text when the teacher asks. When asked to check a story, use the teacher's checklist from get_story.",
       });
     }
     case "ping": return rpcResult(id, {});

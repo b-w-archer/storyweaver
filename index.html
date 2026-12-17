@@ -98,6 +98,8 @@ body.projector #multiBar{display:none!important}
 #edFb .fbab{font-size:11px;font-weight:700;color:#2f5d8a;text-transform:uppercase;letter-spacing:.03em}
 #edFb .fbq{background:#fff3c4;border-radius:4px;padding:0 3px}
 #edFb .fbby{font-size:12px;color:var(--muted)}
+#edFb .fbsug{margin-top:3px}
+#edFb .fbs{background:#dcf3e2;border-radius:4px;padding:0 3px}
 #edFb .fbi.done{opacity:.6}
 #edFb .fbi.done .fbn,#edFb .fbi.done .fbq{text-decoration:line-through}
 #edFb button{padding:2px 9px;font-size:12px;margin:4px 4px 0 0}
@@ -1065,22 +1067,41 @@ function renderFeedback(id){
   if (!fbVisible() || !items.length || !p){ box.innerHTML=""; return; }
   const mineGroup = st.mode==="teacher" || p.group===st.group;
   const open=items.filter(([,f])=>!f.done).length;
+  const cur = st.editingEditable ? $("edText").value : (p.text||"");
+  const doneTxt = d => d.accepted ? "✓ suggestion accepted" : d.rejected ? "✗ suggestion not used" : "✓ done";
   box.innerHTML = `<div class="fbbox"><div class="fbhead">💬 Feedback${open?` – ${open} to look at`:" – all done ✓"}</div>`
-    + items.map(([fid,f])=>`<div class="fbi ${f.done?"done":""}">`
+    + items.map(([fid,f])=>{
+      const sug = f.suggestion && f.quote && !f.done;
+      const found = sug && cur.includes(f.quote);
+      return `<div class="fbi ${f.done?"done":""}">`
       + (f.about?`<div class="fbab">${esc(f.about)}</div>`:"")
       + (f.quote?`<div>“<span class="fbq">${esc(f.quote)}</span>”</div>`:"")
       + `<div class="fbn">${esc(f.note)}</div>`
-      + `<div class="fbby">${esc(f.by||"Teacher")}${f.done?` · ✓ done${f.done.name?" ("+esc(f.done.name)+")":""}`:""}</div>`
-      + (mineGroup ? `<button data-fbdone="${esc(fid)}">${f.done?"↺ Not done yet":"✓ Done"}</button>` : "")
+      + (f.suggestion?`<div class="fbsug">Suggestion: “<span class="fbs">${esc(f.suggestion)}</span>”</div>`:"")
+      + `<div class="fbby">${esc(f.by||"Teacher")}${f.done?` · ${doneTxt(f.done)}${f.done.name?" ("+esc(f.done.name)+")":""}`:""}</div>`
+      + (sug && mineGroup && !found ? `<div class="fbby">These words have changed since the note was written.</div>` : "")
+      + (sug && mineGroup && found && st.editingEditable ? `<button class="primary" data-fbacc="${esc(fid)}">✓ Use suggestion</button><button data-fbrej="${esc(fid)}">✗ No thanks</button>` : "")
+      + (sug && mineGroup && found && !st.editingEditable ? `<div class="fbby">Open this passage for writing to use the suggestion.</div>` : "")
+      + (mineGroup && !(sug && found && st.editingEditable) ? `<button data-fbdone="${esc(fid)}">${f.done?"↺ Not done yet":"✓ Done"}</button>` : "")
       + (st.mode==="teacher" ? `<button data-fbdel="${esc(fid)}" title="Delete this note">✕ Delete</button>` : "")
-      + `</div>`).join("") + `</div>`;
+      + `</div>`; }).join("") + `</div>`;
   box.querySelectorAll("[data-fbdone]").forEach(b=>b.onclick=()=>markFbDone(id, b.dataset.fbdone));
+  box.querySelectorAll("[data-fbacc]").forEach(b=>b.onclick=()=>acceptSuggestion(id, b.dataset.fbacc));
+  box.querySelectorAll("[data-fbrej]").forEach(b=>b.onclick=()=>markFbDone(id, b.dataset.fbrej, {rejected:true}));
   box.querySelectorAll("[data-fbdel]").forEach(b=>b.onclick=()=>delFb(id, b.dataset.fbdel));
 }
-async function markFbDone(id, fid){
+async function markFbDone(id, fid, extra){
   const f=(st.feedback[id]||{})[fid]; if(!f) return;
-  try { await store.set(`stories/${st.storyId}/feedback/${id}/${fid}/done`, f.done ? null : {name:st.name||"Teacher", at:Date.now()}); }
+  try { await store.set(`stories/${st.storyId}/feedback/${id}/${fid}/done`, f.done ? null : {name:st.name||"Teacher", at:Date.now(), ...(extra||{})}); }
   catch(e){ toast("Could not save."); }
+}
+/* Swap the quoted words for the suggestion in the student's own text box (like a LanguageTool fix) */
+async function acceptSuggestion(id, fid){
+  const f=(st.feedback[id]||{})[fid], ta=$("edText"); if(!f || st.editing!==id || !st.editingEditable) return;
+  const i=ta.value.indexOf(f.quote); if(i<0){ toast("Those words have changed – fix it yourself or tick Done."); renderFeedback(id); return; }
+  ta.value = ta.value.slice(0,i) + f.suggestion + ta.value.slice(i+f.quote.length);
+  ta.dispatchEvent(new Event("input",{bubbles:true}));
+  await markFbDone(id, fid, {accepted:true});
 }
 async function delFb(id, fid){
   try { await store.set(`stories/${st.storyId}/feedback/${id}/${fid}`, null); } catch(e){ toast("Could not delete."); }
