@@ -90,6 +90,18 @@ body.projector #multiBar{display:none!important}
 #edCheck .ckmsg{color:var(--muted);font-size:13px;margin:2px 0 4px}
 #edCheck .fix{padding:3px 9px;font-size:13px;margin:2px 4px 2px 0;border-color:#9cc7a8;background:#fff}
 #edCheck .ckfoot{font-size:12px;color:var(--muted);margin-top:6px}
+.card .fb{position:absolute;left:8px;bottom:4px;font-size:11px;background:#e3edfa;color:#1e3a5f;border-radius:6px;padding:1px 6px;font-weight:650}
+#edFb .fbbox{margin-top:10px;border:1px solid #c9d8ec;background:#f4f8fd;border-radius:8px;padding:8px 10px;font-size:14px}
+#edFb .fbhead{font-weight:650;margin-bottom:2px}
+#edFb .fbi{border-top:1px solid #dde7f3;padding:7px 0}
+#edFb .fbhead + .fbi{border-top:0}
+#edFb .fbab{font-size:11px;font-weight:700;color:#2f5d8a;text-transform:uppercase;letter-spacing:.03em}
+#edFb .fbq{background:#fff3c4;border-radius:4px;padding:0 3px}
+#edFb .fbby{font-size:12px;color:var(--muted)}
+#edFb .fbi.done{opacity:.6}
+#edFb .fbi.done .fbn,#edFb .fbi.done .fbq{text-decoration:line-through}
+#edFb button{padding:2px 9px;font-size:12px;margin:4px 4px 0 0}
+#edFb textarea{min-height:60px;font-size:14px}
 #edCheck .ckfoot a{color:var(--muted)}
 .linklist .broken{color:var(--danger)}
 .chrow{display:flex;align-items:center;gap:6px;padding:4px 0;border-bottom:1px dashed #eee}
@@ -237,6 +249,12 @@ body.projector .card .t{font-size:16px}
   <div class="body">
     <div id="edOwner" class="small"></div>
     <div id="edLockedMsg" class="warn hidden"></div>
+    <div id="edFb"><div id="edFbList"></div>
+      <div id="edFbAdd" class="hidden"><button id="fbAddBtn">💬 Add a feedback note</button>
+        <div id="fbForm" class="hidden"><label for="fbNote">Note for the group</label><textarea id="fbNote" maxlength="1000" placeholder="e.g. Is “Next” a real choice? What could the character actually do here?"></textarea>
+        <div class="row" style="gap:6px"><button id="fbSave" class="primary">Save note</button><button id="fbCancel">Cancel</button></div></div>
+      </div>
+    </div>
     <div id="edEditable">
       <label for="edTitle">Passage name</label>
       <input id="edTitle" maxlength="80" spellcheck="true" lang="en">
@@ -308,6 +326,15 @@ body.projector .card .t{font-size:16px}
       <div class="tsec">
         <h3>Story check</h3>
         <div id="tChecks" class="small"></div>
+      </div>
+      <div class="tsec">
+        <h3>Feedback</h3>
+        <div class="toggle"><input type="checkbox" id="tFbShow"><label for="tFbShow" style="margin:0;color:var(--ink)">💬 Students can see feedback notes on their passages</label></div>
+        <label for="tCriteria">Checklist – one point per line. Claude checks passages against this when you ask it to.</label>
+        <textarea id="tCriteria" rows="6" placeholder="e.g.&#10;Every choice is something the character could really do (not “Next” or “Click here”)&#10;The passage follows on from the one before it&#10;Wrong-word mistakes (form/from, there/their)"></textarea>
+        <div class="row" style="margin-top:6px"><button id="tCriteriaSave">Save checklist</button><span class="small" id="tCriteriaState"></span></div>
+        <div class="small" id="tFbSummary" style="margin-top:8px"></div>
+        <div class="row" style="margin-top:6px;flex-wrap:wrap"><button id="tFbClearDone">Remove done notes</button><button id="tFbClearAll" class="danger">Remove all feedback</button></div>
       </div>
       <div class="tsec">
         <h3>Export</h3>
@@ -571,7 +598,7 @@ let store = null;
 const st = {
   mode:"student",      // student | teacher
   storyId:null, group:null, name:"", code:null,
-  meta:{}, groups:{}, passages:{}, locks:{}, images:{}, multi:new Set(), gdrag:null,
+  meta:{}, groups:{}, passages:{}, locks:{}, images:{}, feedback:{}, multi:new Set(), gdrag:null,
   stories:{}, codes:{},
   selected:null, editing:null, editingEditable:false,
   view:{x:40,y:40,z:1}, fittedOnce:false,
@@ -669,7 +696,7 @@ function selectTeacherStory(id){
   if (st.storySub) st.storySub();
   st.storySub = store.sub("stories/"+id, v => { if (v) applyStory(v); });
 }
-function clearStory(){ st.meta={}; st.groups={}; st.passages={}; st.locks={}; st.images={}; render(); }
+function clearStory(){ st.meta={}; st.groups={}; st.passages={}; st.locks={}; st.images={}; st.feedback={}; render(); }
 
 function showShell(){
   ["top","map","zoom","legend"].forEach(i=>$(i).classList.remove("hidden"));
@@ -687,7 +714,7 @@ function enterStory(){
 }
 
 function applyStory(v){
-  st.meta = v.meta || {}; st.groups = v.groups || {}; st.passages = v.passages || {}; st.locks = v.locks || {}; st.images = v.images || {};
+  st.meta = v.meta || {}; st.groups = v.groups || {}; st.passages = v.passages || {}; st.locks = v.locks || {}; st.images = v.images || {}; st.feedback = v.feedback || {};
   // if a passage I'm editing got deleted
   if (st.editing && !st.passages[st.editing]) closeEditor(true);
   render();
@@ -760,7 +787,8 @@ function renderCards(){
     const txt = (p.text||"").replace(IMG_RE,"🖼 ").replace(LINK_RE, (m,i)=>"› "+parseLink(i).label).trim();
     el.innerHTML = `${st.meta.start===id?'<span class="badge">START</span>':''}<div class="t">${esc(p.title)}</div>`
       + `<div class="x ${txt?'':'empty'}">${txt?esc(txt):'(still empty)'}</div>`
-      + (lk?`<span class="lock">✎ ${esc(lk.name)}</span>`:"");
+      + (lk?`<span class="lock">✎ ${esc(lk.name)}</span>`:"")
+      + (fbVisible() && fbOpenCount(id) ? `<span class="fb" title="Feedback to look at">💬 ${fbOpenCount(id)}</span>` : "");
   }
   box.querySelectorAll(".card").forEach(el=>{ if(!seen.has(el.dataset.id)) el.remove(); });
 }
@@ -942,7 +970,11 @@ let beatTimer=null;
 const saveText = debounce(async (id,text)=>{
   if (!st.passages[id]) return;
   $("saveState").textContent="saving…";
-  try { await store.set(`stories/${st.storyId}/passages/${id}/text`, text); st.passages[id].text=text; $("saveState").textContent="saved ✓"; }
+  // Keep a tally of how many words each student added to this passage (for the teacher's stats)
+  const P=`stories/${st.storyId}/passages/${id}`, upd={[`${P}/text`]:text};
+  const added=Math.max(0, wordCount(text)-wordCount(st.passages[id].text));
+  if (st.name){ const k=nameKey(st.name), c=(st.passages[id].contrib||{})[k]||{}; upd[`${P}/contrib/${k}`]={name:st.name, w:(c.w||0)+added, n:(c.n||0)+1, at:Date.now()}; }
+  try { await store.update(upd); st.passages[id].text=text; $("saveState").textContent="saved ✓"; }
   catch(e){ $("saveState").textContent="⚠ not saved"; toast("Not saved – is writing paused?"); }
 }, 700);
 
@@ -975,7 +1007,8 @@ async function openEditor(id){
   st.editingEditable = editable;
   $("tpanel").classList.add("hidden");
   $("editor").classList.remove("hidden");
-  hideChoiceForm(); $("edTitle").value=p.title; $("edText").value=p.text||""; $("edTitleErr").textContent=""; $("saveState").textContent="";
+  hideChoiceForm(); $("fbForm").classList.add("hidden"); $("fbAddBtn").classList.remove("hidden"); $("fbNote").value="";
+  $("edTitle").value=p.title; $("edText").value=p.text||""; $("edTitleErr").textContent=""; $("saveState").textContent="";
   $("edEditable").classList.toggle("hidden", !editable);
   $("edReadonly").classList.toggle("hidden", editable);
   $("edDelete").classList.toggle("hidden", !editable || st.meta.start===id);
@@ -1003,6 +1036,7 @@ function refreshEditor(){
     else if (!canWrite()){ msg.textContent="Writing is paused by your teacher."; msg.classList.remove("hidden"); }
     else msg.classList.add("hidden");
   } else msg.classList.add("hidden");
+  renderFeedback(id);
   // pictures + link list
   const tm=titleMap(); const text = st.editingEditable ? $("edText").value : (p.text||"");
   const ids=imgIds(text);
@@ -1015,6 +1049,67 @@ function refreshEditor(){
     : `<span class="small">No choices yet – this passage is an ending.</span>`;
   $("edLinks").querySelectorAll("[data-chrm]").forEach(b=>b.onclick=()=>removeChoice(+b.dataset.chrm));
   $("edLinks").querySelectorAll("[data-chgo]").forEach(b=>b.onclick=()=>openEditor(b.dataset.chgo));
+}
+
+/* ---- feedback notes (written by the teacher or by Claude through the connector) ----
+   stories/{s}/feedback/{passageId}/{noteId} = {note, quote?, about?, by, at, done?:{name,at}} */
+const wordCount = t => ((t||"").replace(LINK_RE, (m,i)=>" "+parseLink(i).label+" ").replace(IMG_RE," ").match(/[A-Za-zÀ-ÿ0-9'’-]+/g)||[]).length;
+const nameKey = n => String(n).trim().toLowerCase().replace(/[.#$\[\]\/\s]+/g,"_").slice(0,40) || "_";
+function fbVisible(){ return st.mode==="teacher" || st.meta.feedback!==false; }
+function fbOf(id){ return Object.entries(st.feedback[id]||{}).sort((a,b)=>(a[1].at||0)-(b[1].at||0)); }
+function fbOpenCount(id){ return fbOf(id).filter(([,f])=>!f.done).length; }
+function renderFeedback(id){
+  const box=$("edFbList"), p=st.passages[id];
+  $("edFbAdd").classList.toggle("hidden", st.mode!=="teacher");
+  const items=fbOf(id);
+  if (!fbVisible() || !items.length || !p){ box.innerHTML=""; return; }
+  const mineGroup = st.mode==="teacher" || p.group===st.group;
+  const open=items.filter(([,f])=>!f.done).length;
+  box.innerHTML = `<div class="fbbox"><div class="fbhead">💬 Feedback${open?` – ${open} to look at`:" – all done ✓"}</div>`
+    + items.map(([fid,f])=>`<div class="fbi ${f.done?"done":""}">`
+      + (f.about?`<div class="fbab">${esc(f.about)}</div>`:"")
+      + (f.quote?`<div>“<span class="fbq">${esc(f.quote)}</span>”</div>`:"")
+      + `<div class="fbn">${esc(f.note)}</div>`
+      + `<div class="fbby">${esc(f.by||"Teacher")}${f.done?` · ✓ done${f.done.name?" ("+esc(f.done.name)+")":""}`:""}</div>`
+      + (mineGroup ? `<button data-fbdone="${esc(fid)}">${f.done?"↺ Not done yet":"✓ Done"}</button>` : "")
+      + (st.mode==="teacher" ? `<button data-fbdel="${esc(fid)}" title="Delete this note">✕ Delete</button>` : "")
+      + `</div>`).join("") + `</div>`;
+  box.querySelectorAll("[data-fbdone]").forEach(b=>b.onclick=()=>markFbDone(id, b.dataset.fbdone));
+  box.querySelectorAll("[data-fbdel]").forEach(b=>b.onclick=()=>delFb(id, b.dataset.fbdel));
+}
+async function markFbDone(id, fid){
+  const f=(st.feedback[id]||{})[fid]; if(!f) return;
+  try { await store.set(`stories/${st.storyId}/feedback/${id}/${fid}/done`, f.done ? null : {name:st.name||"Teacher", at:Date.now()}); }
+  catch(e){ toast("Could not save."); }
+}
+async function delFb(id, fid){
+  try { await store.set(`stories/${st.storyId}/feedback/${id}/${fid}`, null); } catch(e){ toast("Could not delete."); }
+}
+async function saveTeacherNote(){
+  const id=st.editing, note=$("fbNote").value.trim(); if(!id || !note) return;
+  const fid="f"+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  try { await store.set(`stories/${st.storyId}/feedback/${id}/${fid}`, {note, by:"Teacher", at:Date.now()}); $("fbNote").value=""; $("fbForm").classList.add("hidden"); $("fbAddBtn").classList.remove("hidden"); }
+  catch(e){ toast("Could not save the note."); }
+}
+function renderFbPanel(){
+  if (document.activeElement!==$("tCriteria")) $("tCriteria").value = st.meta.criteria || "";
+  $("tFbShow").checked = st.meta.feedback!==false;
+  let open=0, done=0, orphan=0;
+  for (const [pid_,fs] of Object.entries(st.feedback||{})){
+    const live=!!st.passages[pid_];
+    for (const f of Object.values(fs||{})){ if(!live) orphan++; else if(f.done) done++; else open++; }
+  }
+  $("tFbSummary").textContent = (open||done) ? `${open} open note${open===1?"":"s"}, ${done} done.` + (orphan?` (${orphan} on deleted passages)`:"") : "No feedback notes yet. Ask Claude to check this story against your checklist, or add a note in any passage.";
+}
+async function clearFeedback(onlyDone){
+  const upd={}, S=`stories/${st.storyId}/feedback`;
+  for (const [p,fs] of Object.entries(st.feedback||{})){
+    if (!onlyDone || !st.passages[p]){ upd[`${S}/${p}`]=null; continue; }
+    for (const [fid,f] of Object.entries(fs||{})) if (f.done) upd[`${S}/${p}/${fid}`]=null;
+  }
+  if (!Object.keys(upd).length){ toast("Nothing to remove."); return; }
+  if (!onlyDone && !confirm("Remove ALL feedback notes in this story?")) return;
+  try { await store.update(upd); toast(onlyDone?"Done notes removed":"All feedback removed"); } catch(e){ toast("Could not remove."); }
 }
 
 async function commitTitle(){
@@ -1299,6 +1394,7 @@ async function deletePassage(){
   if (!confirm(`Delete "${p.title}"? This can't be undone.`)) return;
   await releaseLock(id);
   const upd={[`stories/${st.storyId}/passages/${id}`]:null}; imgIds(p.text).forEach(i=>{ if(st.images[i]) upd[`stories/${st.storyId}/images/${i}`]=null; });
+  if (st.mode==="teacher" && st.feedback[id]) upd[`stories/${st.storyId}/feedback/${id}`]=null;
   try { await store.update(upd); st.editing=null; $("editor").classList.add("hidden"); toast("Passage deleted"); }
   catch(e){ toast("Could not delete."); }
 }
@@ -1416,6 +1512,7 @@ function renderTeacherPanel(){
   $("tGroups").querySelectorAll("[data-qr]").forEach(b=>b.onclick=()=>SW_SHARE.show({title:st.meta.title||"StoryWeaver", sub:b.dataset.gname+" – scan to join, then type your first name", code:b.dataset.qr, toast}));
   $("tGroups").querySelectorAll("[data-link]").forEach(b=>b.onclick=()=>SW_SHARE.copyLink(b.dataset.link,toast));
   renderChecks();
+  renderFbPanel();
   renderMergeSrc();
   $("copyTitle").placeholder = `${st.meta.title||"Story"} (copy)`;
 }
@@ -1730,6 +1827,14 @@ function wireUI(){
   $("tTts").onchange=async e=>{ try{ await store.set(`stories/${st.storyId}/meta/tts`, e.target.checked); toast(e.target.checked?"Read-aloud button is on for this story":"Read-aloud button is off for this story"); }catch(err){ e.target.checked=!e.target.checked; toast("Could not save."); } };
   $("tOpen").onchange=async e=>{ try{ await store.set(`stories/${st.storyId}/meta/open`, e.target.checked); toast(e.target.checked?"Students can write now":"Writing paused"); }catch(err){ toast("Could not save."); } };
   $("tImages").onchange=async e=>{ try{ await store.set(`stories/${st.storyId}/meta/images`, e.target.checked); toast(e.target.checked?"Students can add pictures now":"Adding pictures is off for students"); }catch(err){ e.target.checked=!e.target.checked; toast("Could not save."); } };
+  $("tFbShow").onchange=async e=>{ try{ await store.set(`stories/${st.storyId}/meta/feedback`, e.target.checked); toast(e.target.checked?"Students can see feedback notes":"Feedback notes are hidden from students"); }catch(err){ e.target.checked=!e.target.checked; toast("Could not save."); } };
+  $("tCriteriaSave").onclick=async()=>{ const t=$("tCriteria").value.trim(); try{ await store.set(`stories/${st.storyId}/meta/criteria`, t||null); $("tCriteriaState").textContent="saved ✓"; $("tCriteria").blur(); }catch(e){ toast("Could not save."); } };
+  $("tCriteria").oninput=()=>{ $("tCriteriaState").textContent=""; };
+  $("tFbClearDone").onclick=()=>clearFeedback(true);
+  $("tFbClearAll").onclick=()=>clearFeedback(false);
+  $("fbAddBtn").onclick=()=>{ $("fbForm").classList.remove("hidden"); $("fbAddBtn").classList.add("hidden"); $("fbNote").focus(); };
+  $("fbCancel").onclick=()=>{ $("fbForm").classList.add("hidden"); $("fbAddBtn").classList.remove("hidden"); $("fbNote").value=""; };
+  $("fbSave").onclick=saveTeacherNote;
   $("tGrammar").onchange=async e=>{ try{ await store.set(`stories/${st.storyId}/meta/grammar`, e.target.checked); toast(e.target.checked?"“Check my writing” is on":"“Check my writing” is off"); }catch(err){ toast("Could not save."); } };
   $("checkBtn").onclick=()=>runCheck();
   $("newGroupBtn").onclick=addGroup;
