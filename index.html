@@ -842,12 +842,31 @@ function zoomAt(f, cx, cy){
   st.view.x = cx - r.left - w.x*st.view.z; st.view.y = cy - r.top - w.y*st.view.z;
   applyView();
 }
-function fitView(){
-  const ps=Object.values(st.passages); const r=$("map").getBoundingClientRect();
+/* Passages you can reach by playing from the start (the "real" story map) */
+function reachableIds(){
+  const start=st.meta.start; if(!start || !st.passages[start]) return null;
+  const tm=titleMap(), seen=new Set(), q=[start];
+  while(q.length){ const id=q.shift(); if(seen.has(id)||!st.passages[id]) continue; seen.add(id); linksOf(st.passages[id].text).forEach(l=>{ if(tm[l.target]) q.push(tm[l.target]); }); }
+  return seen;
+}
+/* all=true: fit every passage (⤢ button). Otherwise fit the story reachable from the start,
+   so one stray passage far away doesn't push the map off screen when a story opens. */
+function fitView(all){
+  const r=$("map").getBoundingClientRect();
+  let ids=Object.keys(st.passages);
+  if (all!==true){ const reach=reachableIds(); if (reach && reach.size) ids=ids.filter(id=>reach.has(id)); }
+  const ps=ids.map(id=>st.passages[id]).filter(p=>Number.isFinite(+p.x)&&Number.isFinite(+p.y));
   if (!ps.length){ st.view={x:40,y:40,z:1}; applyView(); return; }
   let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
-  ps.forEach(p=>{x0=Math.min(x0,p.x||0);y0=Math.min(y0,p.y||0);x1=Math.max(x1,(p.x||0)+170);y1=Math.max(y1,(p.y||0)+96);});
-  const pad=60; const z=Math.min(1.4, Math.max(0.2, Math.min((r.width-pad*2)/(x1-x0||1),(r.height-pad*2)/(y1-y0||1))));
+  ps.forEach(p=>{x0=Math.min(x0,+p.x);y0=Math.min(y0,+p.y);x1=Math.max(x1,+p.x+170);y1=Math.max(y1,+p.y+96);});
+  const pad=60; const fz=Math.min((r.width-pad*2)/(x1-x0||1),(r.height-pad*2)/(y1-y0||1));
+  const start=st.passages[st.meta.start];
+  if (all!==true && fz<0.35 && start){
+    // Too spread out to read: open on the start passage instead of a tiny, half-empty map
+    const z=0.9; st.view={z, x: Math.min(pad, r.width/2-(+start.x+85)*z), y: r.height/2-(+start.y+48)*z};
+    applyView(); return;
+  }
+  const z=Math.min(1.4, Math.max(0.2, fz));
   st.view={z, x: r.width/2-((x0+x1)/2)*z, y: r.height/2-((y0+y1)/2)*z};
   applyView();
 }
@@ -940,7 +959,7 @@ function wireMap(){
   map.addEventListener("pointerup", end); map.addEventListener("pointercancel", end);
   map.addEventListener("wheel", e=>{ e.preventDefault(); zoomAt(e.deltaY<0?1.1:1/1.1, e.clientX, e.clientY); }, {passive:false});
   map.addEventListener("dblclick", e=>{ if(e.target.closest(".card")) return; if(!canWrite()) return; const w=screenToWorld(e.clientX,e.clientY); newPassage(Math.round(w.x-85), Math.round(w.y-48)); });
-  $("zIn").onclick=()=>zoomAt(1.2); $("zOut").onclick=()=>zoomAt(1/1.2); $("zFit").onclick=fitView;
+  $("zIn").onclick=()=>zoomAt(1.2); $("zOut").onclick=()=>zoomAt(1/1.2); $("zFit").onclick=()=>fitView(true);
   applyView();
 }
 
