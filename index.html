@@ -267,6 +267,7 @@ body.projector .card .t{font-size:16px}
       </div>
       <label for="edText">Story text</label>
       <textarea id="edText" placeholder="Write what happens here…" spellcheck="true" lang="en" autocorrect="on"></textarea>
+      <div class="small" id="wordCount" aria-live="polite" style="margin-top:4px"></div>
       <div class="row" style="margin-top:8px;flex-wrap:wrap"><button id="addChoiceBtn">+ Add a choice</button><button id="addImgBtn">🖼 Add picture</button><button id="checkBtn" class="hidden">✓ Check my writing</button><input type="file" id="imgFile" accept="image/*" class="hidden"><span class="small" id="saveState"></span></div>
       <div id="choiceForm" class="hidden">
         <label for="chLabel">What does the reader click?</label>
@@ -455,6 +456,17 @@ function renameLinks(text, oldT, newT){
 }
 
 const IMG_RE = /\{\{img:([\w-]+)\}\}/g;
+/* Word counter under the story text: counts only the story words (not [[choice links]] or pictures) */
+const MIN_WORDS = 30;
+function storyWordCount(text){
+  return (text||"").replace(LINK_RE," ").replace(IMG_RE," ").split(/\s+/).filter(w=>/[\p{L}\p{N}]/u.test(w)).length;
+}
+function updateWordCount(){
+  const el=$("wordCount"); if(!el) return;
+  const n=storyWordCount($("edText").value);
+  if (n>=MIN_WORDS){ el.textContent=`✓ ${n} words`; el.style.color="var(--ok)"; }
+  else { el.textContent=`${n} / ${MIN_WORDS} words – ${MIN_WORDS-n} more to go (noch ${MIN_WORDS-n} Wörter)`; el.style.color=""; }
+}
 const imgIds = text => [...(text||"").matchAll(IMG_RE)].map(m=>m[1]);
 /* Split text into parts: {type:"text"|"link"|"img", ...} */
 function tokenize(text){
@@ -1010,7 +1022,7 @@ async function openEditor(id){
   $("tpanel").classList.add("hidden");
   $("editor").classList.remove("hidden");
   hideChoiceForm(); $("fbForm").classList.add("hidden"); $("fbAddBtn").classList.remove("hidden"); $("fbNote").value="";
-  $("edTitle").value=p.title; $("edText").value=p.text||""; $("edTitleErr").textContent=""; $("saveState").textContent="";
+  $("edTitle").value=p.title; $("edText").value=p.text||""; $("edTitleErr").textContent=""; $("saveState").textContent=""; updateWordCount();
   $("edEditable").classList.toggle("hidden", !editable);
   $("edReadonly").classList.toggle("hidden", editable);
   $("edDelete").classList.toggle("hidden", !editable || st.meta.start===id);
@@ -1817,6 +1829,7 @@ function wireUI(){
   // editor
   $("edClose").onclick=()=>closeEditor();
   $("edText").addEventListener("input",e=>{ if(!checkState.applying) staleCheck(); saveText(st.editing,$("edText").value); $("saveState").textContent="…"; refreshEditor(); });
+  $("edText").addEventListener("input",updateWordCount);
   $("edTitle").addEventListener("keydown",e=>{ if(e.key==="Enter"){ e.preventDefault(); commitTitle().then(ok=>{ if(ok) $("edTitleErr").textContent=""; }); } });
   $("edTitle").addEventListener("blur",()=>commitTitle());
   $("edGroup").onchange=async e=>{ try{ await store.set(`stories/${st.storyId}/passages/${st.editing}/group`, e.target.value); }catch(err){ toast("Could not change owner."); } };
